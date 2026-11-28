@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var savedScheme = localStorage.getItem('color-scheme');
+        if (savedScheme === 'light' || savedScheme === 'dark') {
+          document.querySelector('meta[name="color-scheme"]').setAttribute('content', savedScheme);
+        }
+      } catch (e) {}
+    </script>
+    <meta name="theme-color" content="#CCD6F0" />
+    <meta name="description" content="CareerLens connects a student's resume, projects, and authorized GitHub activity with real job descriptions, producing explainable match scores and prioritized roadmaps." />
+    <meta property="og:title" content="CareerLens — Evidence-Based Career Intelligence" />
+    <meta property="og:description" content="Build evidence-backed skill profiles from real career activity and compare them with verified job requirements." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/social-preview.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>CareerLens — Evidence-Based Career Intelligence</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
