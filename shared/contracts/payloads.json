@@ -1,0 +1,32 @@
+{
+  "ExtractionPayload": {
+    "type": "object",
+    "properties": {
+      "documentId": { "type": "string" },
+      "userId": { "type": "string" },
+      "extractedSkills": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "contextExcerpt": { "type": "string" },
+            "confidence": { "type": "number" }
+          }
+        }
+      },
+      "extractedProjects": { "type": "array" },
+      "modelEngine": { "type": "string" }
+    }
+  },
+  "AnalysisPayload": {
+    "type": "object",
+    "properties": {
+      "opportunityId": { "type": "string" },
+      "userId": { "type": "string" },
+      "matchScore": { "type": "number" },
+      "strengths": { "type": "array" },
+      "gaps": { "type": "array" }
+    }
+  }
+}
