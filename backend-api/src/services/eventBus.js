@@ -1,0 +1,189 @@
+const Notification = require('../models/Notification');
+const socketService = require('./socketService');
+const { connection } = require('../config/redis');
+
+let redisPublisher = null;
+let redisSubscriber = null;
+
+try {
+  if (connection && typeof connection.duplicate === 'function') {
+    redisPublisher = connection.duplicate();
+    redisSubscriber = connection.duplicate();
+
+    redisPublisher.on('error', () => {});
+    redisSubscriber.on('error', () => {});
+
+    redisSubscriber.subscribe('careerlens:realtime_events', (err) => {
+      if (err) console.error('Redis subscriber error:', err.message);
+    });
+
+    redisSubscriber.on('message', (channel, message) => {
+      if (channel === 'careerlens:realtime_events') {
+        try {
+          const parsed = JSON.parse(message);
+          if (parsed.userId) {
+            socketService.emitToUser(parsed.userId, parsed.event, parsed.payload);
+          } else {
+            socketService.emitBroadcast(parsed.event, parsed.payload);
+          }
+        } catch (e) {
+          console.error('Error handling Redis realtime event:', e.message);
+        }
+      }
+    });
+  }
+} catch (e) {
+  console.warn('Redis pub/sub setup bypassed:', e.message);
+}
+
+function broadcastEvent(userId, event, payload) {
+  if (userId) {
+    socketService.emitToUser(userId, event, payload);
+  } else {
+    socketService.emitBroadcast(event, payload);
+  }
+
+  if (redisPublisher && redisPublisher.status === 'ready') {
+    try {
+      redisPublisher.publish('careerlens:realtime_events', JSON.stringify({ userId, event, payload })).catch(() => {});
+    } catch {}
+  }
+}
+
+async function notifyUser(userId, {
+  type = 'SYSTEM',
+  category = 'SYSTEM',
+  title,
+  message = '',
+  actionUrl = '',
+  metadata = {},
+  dedupKey = null
+}) {
+  try {
+    let notification;
+    if (dedupKey) {
+      notification = await Notification.findOneAndUpdate(
+        { user: userId, dedupKey },
+        {
+          $set: {
+            type,
+            category,
+            title,
+            message,
+            actionUrl,
+            metadata,
+            read: false,
+            updatedAt: new Date()
+          },
+          $setOnInsert: {
+            user: userId,
+            dedupKey,
+            createdAt: new Date()
+          }
+        },
+        { upsert: true, returnDocument: 'after' }
+      );
+    } else {
+      notification = await Notification.create({
+        user: userId,
+        type,
+        category,
+        title,
+        message,
+        actionUrl,
+        metadata
+      });
+    }
+
+    const unreadCount = await Notification.countDocuments({ user: userId, read: false });
+
+    broadcastEvent(userId, 'NOTIFICATION_CREATED', { notification, unreadCount });
+    broadcastEvent(userId, 'UNREAD_COUNT_CHANGED', { unreadCount });
+
+    return notification;
+  } catch (err) {
+    console.error('Failed to create notification:', err.message);
+    return null;
+  }
+}
+
+function emitRunProgress({
+  userId,
+  runId,
+  jobId,
+  taskType,
+  progress = 0,
+  stage = 'PROCESSING',
+  message = '',
+  targetEntity = null
+}) {
+  broadcastEvent(userId, 'PROCESSING_PROGRESS', {
+    runId,
+    jobId,
+    taskType,
+    progress,
+    stage,
+    message,
+    targetEntity
+  });
+}
+
+function emitRunCompleted({
+  userId,
+  runId,
+  jobId,
+  taskType,
+  resultPayload = null,
+  targetEntity = null
+}) {
+  broadcastEvent(userId, 'PROCESSING_COMPLETED', {
+    runId,
+    jobId,
+    taskType,
+    resultPayload,
+    targetEntity
+  });
+}
+
+function emitRunFailed({
+  userId,
+  runId,
+  jobId,
+  taskType,
+  errorDetail = '',
+  targetEntity = null
+}) {
+  broadcastEvent(userId, 'PROCESSING_FAILED', {
+    runId,
+    jobId,
+    taskType,
+    errorDetail,
+    targetEntity
+  });
+}
+
+function emitOpportunityUpdated(userId, payload) {
+  broadcastEvent(userId, 'OPPORTUNITY_UPDATED', payload);
+  if (payload.opportunityId) {
+    socketService.emitToOpportunity(payload.opportunityId, 'OPPORTUNITY_UPDATED', payload);
+  }
+}
+
+function emitEvidenceUpdated(userId, payload) {
+  broadcastEvent(userId, 'EVIDENCE_UPDATED', payload);
+}
+
+function emitReadinessUpdated(userId, payload) {
+  broadcastEvent(userId, 'READINESS_UPDATED', payload);
+}
+
+module.exports = {
+  broadcastEvent,
+  notifyUser,
+  emitRunProgress,
+  emitRunCompleted,
+  emitRunFailed,
+  emitOpportunityUpdated,
+  emitEvidenceUpdated,
+  emitReadinessUpdated
+};
