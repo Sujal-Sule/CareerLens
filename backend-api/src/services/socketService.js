@@ -21,6 +21,7 @@ function extractToken(socket) {
 
 function initSocketServer(httpServer) {
   io = new Server(httpServer, {
+    destroyUpgrade: false,
     cors: {
       origin: [
         'http://localhost:5173',

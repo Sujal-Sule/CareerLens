@@ -25,12 +25,14 @@ const intelligenceRoutes = require('./src/routes/intelligence');
 const auth = require('./src/middleware/auth');
 const http = require('http');
 const { initSocketServer } = require('./src/services/socketService');
+const { attachGeminiLiveWebSocket } = require('./src/services/geminiLiveService');
 
 const app = express();
 const server = http.createServer(app);
 const port = process.env.PORT || 3000;
 
 initSocketServer(server);
+attachGeminiLiveWebSocket(server);
 
 // Connect to MongoDB
 connectDB();

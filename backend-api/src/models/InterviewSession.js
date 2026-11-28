@@ -77,6 +77,24 @@ const interviewSessionSchema = new mongoose.Schema({
     min: 2,
     max: 10
   },
+  mode: {
+    type: String,
+    enum: ['TEXT', 'VOICE'],
+    default: 'TEXT'
+  },
+  voiceName: {
+    type: String,
+    default: 'Aoede'
+  },
+  languageMode: {
+    type: String,
+    enum: ['MULTILINGUAL', 'ENGLISH', 'HINDI'],
+    default: 'MULTILINGUAL'
+  },
+  liveModel: {
+    type: String,
+    default: 'models/gemini-3.8-live'
+  },
   turns: [interviewTurnSchema],
   overallScore: {
     type: Number,

@@ -5,10 +5,16 @@ const {
   getInterviewContextPreview,
   startInterviewSession,
   submitInterviewTurn,
+  completeVoiceSession,
   listInterviewSessions,
   getInterviewSession,
   abandonInterviewSession
 } = require('../services/interviewService');
+const { getLiveCapabilities } = require('../services/geminiLiveService');
+
+router.get('/live-config', auth, (req, res) => {
+  res.json({ success: true, ...getLiveCapabilities() });
+});
 
 router.get('/context', auth, async (req, res, next) => {
   try {
@@ -46,16 +52,39 @@ router.get('/sessions/:id', auth, async (req, res, next) => {
 
 router.post('/sessions', auth, async (req, res, next) => {
   try {
-    const { targetType, targetKey, targetRole, maxTurns } = req.body || {};
+    const {
+      targetType,
+      targetKey,
+      targetRole,
+      maxTurns,
+      mode,
+      voiceName,
+      languageMode,
+      liveModel
+    } = req.body || {};
     const session = await startInterviewSession(req.user._id, {
       targetType,
       targetKey,
       targetRole,
-      maxTurns
+      maxTurns,
+      mode,
+      voiceName,
+      languageMode,
+      liveModel
     });
     res.status(201).json({ success: true, session });
   } catch (err) {
     next(err);
+  }
+});
+
+router.post('/sessions/:id/complete-voice', auth, async (req, res) => {
+  try {
+    const { exchanges } = req.body || {};
+    const result = await completeVoiceSession(req.user._id, req.params.id, exchanges);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 

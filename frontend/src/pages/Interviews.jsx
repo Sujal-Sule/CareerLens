@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -6,18 +6,28 @@ import {
   CheckCircle2,
   ExternalLink,
   FolderGit2,
+  Globe,
   Info,
+  Loader2,
   MessageSquare,
+  Mic,
+  MicOff,
+  PhoneOff,
   Play,
   RefreshCw,
   RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
-  Trash2
+  Square,
+  Trash2,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { API_BASE, formatDateTime } from '../utils/opportunityHelpers';
 import { invalidateWorkspaceCache } from '../utils/workspaceCache';
+import { createMicStreamer, createPcmPlayer } from '../utils/geminiLiveAudio';
+import './Interviews.css';
 
 const TURN_TYPE_LABELS = {
   PROJECT_DEEP_DIVE: 'Project Deep Dive',
@@ -26,6 +36,34 @@ const TURN_TYPE_LABELS = {
   ROLE_SCENARIO: 'Role Scenario',
   BEHAVIORAL_STAR: 'Behavioral (STAR)'
 };
+
+const DEFAULT_VOICES = [
+  { id: 'Aoede', label: 'Aoede — Warm & Conversational' },
+  { id: 'Kore', label: 'Kore — Clear & Structured' },
+  { id: 'Puck', label: 'Puck — Friendly & Upbeat' },
+  { id: 'Charon', label: 'Charon — Calm & Deep' },
+  { id: 'Fenrir', label: 'Fenrir — Crisp Technical' },
+  { id: 'Zephyr', label: 'Zephyr — Natural Neutral' }
+];
+
+const DEFAULT_LANGUAGES = [
+  { id: 'MULTILINGUAL', label: 'English + Hindi / Hinglish (Multilingual)' },
+  { id: 'HINDI', label: 'Hindi / Hinglish Primary (हिंदी / Hinglish)' },
+  { id: 'ENGLISH', label: 'English (Technical Interview)' }
+];
+
+const DEFAULT_MODELS = [
+  { id: 'models/gemini-3.8-live', label: 'Gemini 3.8 Live (Recommended)' },
+  { id: 'models/gemini-3.1-flash-live-preview', label: 'Gemini 3.1 Flash Live (Low Latency)' },
+  { id: 'models/gemini-2.5-flash-native-audio-preview-12-2025', label: 'Gemini 2.5 Flash Native Audio' }
+];
+
+function buildWsUrl(pathWithQuery) {
+  const base = API_BASE || window.location.origin;
+  const url = new URL(pathWithQuery, base);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.toString();
+}
 
 const Interviews = () => {
   const token = localStorage.getItem('token');
@@ -40,6 +78,18 @@ const Interviews = () => {
   const [customRole, setCustomRole] = useState('');
   const [maxTurns, setMaxTurns] = useState(5);
 
+  const [interviewMode, setInterviewMode] = useState('VOICE');
+  const [voiceName, setVoiceName] = useState('Aoede');
+  const [languageMode, setLanguageMode] = useState('MULTILINGUAL');
+  const [liveModel, setLiveModel] = useState('models/gemini-3.8-live');
+  const [turnControl, setTurnControl] = useState('manual');
+  const [liveConfig, setLiveConfig] = useState({
+    configured: true,
+    models: DEFAULT_MODELS,
+    voices: DEFAULT_VOICES,
+    languages: DEFAULT_LANGUAGES
+  });
+
   const [contextPreview, setContextPreview] = useState(null);
   const [opportunities, setOpportunities] = useState([]);
   const [readinessTargets, setReadinessTargets] = useState([]);
@@ -52,6 +102,64 @@ const Interviews = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const [liveState, setLiveState] = useState('idle');
+  const [aiSpeaking, setAiSpeaking] = useState(false);
+  const [isAnswering, setIsAnswering] = useState(false);
+  const [micMuted, setMicMuted] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [liveMessages, setLiveMessages] = useState([]);
+  const [sideNoteText, setSideNoteText] = useState('');
+  const [gradingVoice, setGradingVoice] = useState(false);
+
+  const wsRef = useRef(null);
+  const playerRef = useRef(null);
+  const micRef = useRef(null);
+  const currentAiBufRef = useRef('');
+  const currentUserBufRef = useRef('');
+  const exchangesRef = useRef([]);
+  const lastAiPromptRef = useRef('');
+  const feedEndRef = useRef(null);
+
+  const teardownLiveCall = useCallback(async () => {
+    try {
+      wsRef.current?.close(1000, 'Ended');
+    } catch {}
+    wsRef.current = null;
+
+    if (micRef.current) {
+      await micRef.current.stop();
+      micRef.current = null;
+    }
+    if (playerRef.current) {
+      await playerRef.current.destroy();
+      playerRef.current = null;
+    }
+    setAiSpeaking(false);
+    setIsAnswering(false);
+    setMicMuted(false);
+    setMicLevel(0);
+    setLiveState('idle');
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      teardownLiveCall();
+    };
+  }, [teardownLiveCall]);
+
+  useEffect(() => {
+    if (liveState === 'idle') return undefined;
+    const timer = setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [liveState]);
+
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [liveMessages]);
+
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -61,11 +169,14 @@ const Interviews = () => {
       if (targetKey) qs.set('targetKey', targetKey);
       if (customRole.trim()) qs.set('targetRole', customRole.trim());
 
-      const [ctxRes, sessRes] = await Promise.all([
+      const [ctxRes, sessRes, liveRes] = await Promise.all([
         fetch(`${API_BASE}/api/interviews/context?${qs.toString()}`, {
           headers: { Authorization: `Bearer ${token}` }
         }),
         fetch(`${API_BASE}/api/interviews/sessions`, {
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        fetch(`${API_BASE}/api/interviews/live-config`, {
           headers: { Authorization: `Bearer ${token}` }
         })
       ]);
@@ -80,6 +191,16 @@ const Interviews = () => {
       const sessData = await sessRes.json();
       if (sessRes.ok && sessData.success) {
         setSessions(sessData.sessions || []);
+      }
+
+      const liveData = await liveRes.json().catch(() => ({}));
+      if (liveRes.ok && liveData.success) {
+        setLiveConfig({
+          configured: Boolean(liveData.configured),
+          models: liveData.models || DEFAULT_MODELS,
+          voices: liveData.voices || DEFAULT_VOICES,
+          languages: liveData.languages || DEFAULT_LANGUAGES
+        });
       }
     } catch (err) {
       setError(err.message || 'Could not load interview preparation workspace.');
@@ -99,8 +220,10 @@ const Interviews = () => {
   }, [loadWorkspace]);
 
   const handleOpenSession = useCallback(async (sessionId) => {
+    await teardownLiveCall();
     setError('');
     setAnswerText('');
+    setLiveMessages([]);
     try {
       const res = await fetch(`${API_BASE}/api/interviews/sessions/${sessionId}`, {
         headers: { Authorization: `Bearer ${token}` }
@@ -114,12 +237,144 @@ const Interviews = () => {
     } catch (err) {
       setError(err.message || 'Network error loading interview session.');
     }
-  }, [token]);
+  }, [token, teardownLiveCall]);
 
   useEffect(() => {
     if (!sessionParam) return;
     handleOpenSession(sessionParam);
   }, [sessionParam, handleOpenSession]);
+
+  const upsertStreamingBubble = (role, chunkText) => {
+    setLiveMessages((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.role === role && last.streaming) {
+        const next = [...prev];
+        next[next.length - 1] = { ...last, text: `${last.text}${chunkText}` };
+        return next;
+      }
+      return [...prev, { id: `${role}_${Date.now()}_${prev.length}`, role, text: chunkText, streaming: true }];
+    });
+  };
+
+  const finalizeStreamingBubble = (role) => {
+    setLiveMessages((prev) => {
+      const idx = [...prev].reverse().findIndex((m) => m.role === role && m.streaming);
+      if (idx === -1) return prev;
+      const realIdx = prev.length - 1 - idx;
+      const next = [...prev];
+      next[realIdx] = { ...next[realIdx], streaming: false };
+      return next;
+    });
+  };
+
+  const connectLiveInterview = async (session) => {
+    await teardownLiveCall();
+    setLiveMessages([]);
+    setElapsedSec(0);
+    currentAiBufRef.current = '';
+    currentUserBufRef.current = '';
+    exchangesRef.current = [];
+    lastAiPromptRef.current = session.turns?.[0]?.prompt || '';
+    setLiveState('connecting');
+
+    const player = createPcmPlayer({
+      onSpeakingChange: (speaking) => {
+        setAiSpeaking(speaking);
+      }
+    });
+    await player.ensureContext();
+    playerRef.current = player;
+
+    let mic;
+    try {
+      mic = await createMicStreamer({
+        onAudioChunk: (base64Pcm) => {
+          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ type: 'audio', data: base64Pcm }));
+          }
+        },
+        onLevel: (lvl) => setMicLevel(lvl)
+      });
+      mic.setMuted(turnControl === 'manual');
+      micRef.current = mic;
+      setMicMuted(turnControl === 'manual');
+    } catch (micErr) {
+      await player.destroy();
+      playerRef.current = null;
+      setLiveState('idle');
+      setError(`Microphone access required for Gemini Live Voice: ${micErr.message}`);
+      return;
+    }
+
+    const params = new URLSearchParams({
+      token,
+      sessionId: session._id,
+      voice: session.voiceName || voiceName,
+      model: session.liveModel || liveModel,
+      lang: session.languageMode || languageMode,
+      turnControl
+    });
+
+    const ws = new WebSocket(buildWsUrl(`/ws/interview-live?${params.toString()}`));
+    wsRef.current = ws;
+
+    ws.onmessage = async (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'ready') {
+        setLiveState('ready');
+      } else if (msg.type === 'audio' && msg.data) {
+        await playerRef.current?.playChunk(msg.data);
+      } else if (msg.type === 'interrupted') {
+        playerRef.current?.flush();
+        finalizeStreamingBubble('ai');
+      } else if (msg.type === 'output_transcript' && msg.text) {
+        currentAiBufRef.current += msg.text;
+        upsertStreamingBubble('ai', msg.text);
+      } else if (msg.type === 'input_transcript' && msg.text) {
+        currentUserBufRef.current += msg.text;
+        upsertStreamingBubble('user', msg.text);
+      } else if (msg.type === 'turn_complete') {
+        const userAns = currentUserBufRef.current.trim();
+        const aiSaid = currentAiBufRef.current.trim();
+
+        if (userAns) {
+          exchangesRef.current.push({
+            prompt: lastAiPromptRef.current || session.turns?.[0]?.prompt || 'Opening Interview Prompt',
+            userAnswer: userAns
+          });
+          currentUserBufRef.current = '';
+          finalizeStreamingBubble('user');
+        }
+        if (aiSaid) {
+          lastAiPromptRef.current = aiSaid;
+          currentAiBufRef.current = '';
+          finalizeStreamingBubble('ai');
+        }
+        if (turnControl === 'manual') {
+          setLiveState('waiting_user');
+        } else {
+          setLiveState('listening');
+        }
+      } else if (msg.type === 'error') {
+        setError(msg.message || 'Live interview stream error');
+      } else if (msg.type === 'gemini_closed') {
+        if (msg.code && msg.code !== 1000) {
+          setError(`Live voice channel closed (${msg.code}): ${msg.reason || 'Try switching model or restarting the session.'}`);
+        }
+      }
+    };
+
+    ws.onerror = () => {
+      setError('Could not connect WebSocket to Gemini Live backend (/ws/interview-live). Make sure backend-api was restarted.');
+      teardownLiveCall();
+    };
+  };
 
   const handleStartSession = async () => {
     setStarting(true);
@@ -136,7 +391,11 @@ const Interviews = () => {
           targetType,
           targetKey,
           targetRole: customRole.trim(),
-          maxTurns
+          maxTurns,
+          mode: interviewMode,
+          voiceName,
+          languageMode,
+          liveModel
         })
       });
       const data = await res.json();
@@ -146,10 +405,100 @@ const Interviews = () => {
       }
       setActiveSession(data.session);
       await loadWorkspace();
+      if (interviewMode === 'VOICE') {
+        await connectLiveInterview(data.session);
+      }
     } catch (err) {
       setError(err.message || 'Failed to start AI interview.');
     } finally {
       setStarting(false);
+    }
+  };
+
+  const handleStartAnswering = () => {
+    playerRef.current?.flush();
+    micRef.current?.setMuted(false);
+    setMicMuted(false);
+    setIsAnswering(true);
+    setLiveState('listening');
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'activity_start' }));
+    }
+  };
+
+  const handleFinishAnswering = () => {
+    micRef.current?.flushRemaining();
+    micRef.current?.setMuted(true);
+    setMicMuted(true);
+    setIsAnswering(false);
+    setLiveState('thinking');
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'activity_end' }));
+    }
+  };
+
+  const handleToggleMute = () => {
+    const next = !micMuted;
+    micRef.current?.setMuted(next);
+    setMicMuted(next);
+  };
+
+  const handleInterruptAi = () => {
+    playerRef.current?.flush();
+  };
+
+  const handleSendTextMidCall = (e) => {
+    e.preventDefault();
+    const txt = sideNoteText.trim();
+    if (!txt || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    playerRef.current?.flush();
+    currentUserBufRef.current += (currentUserBufRef.current ? ' ' : '') + txt;
+    upsertStreamingBubble('user', txt);
+    finalizeStreamingBubble('user');
+    setSideNoteText('');
+    setLiveState('thinking');
+    wsRef.current.send(JSON.stringify({ type: 'text_turn', text: txt }));
+  };
+
+  const handleEndAndGradeVoice = async () => {
+    if (!activeSession) return;
+    setGradingVoice(true);
+    setError('');
+
+    const leftoverAns = currentUserBufRef.current.trim();
+    if (leftoverAns) {
+      exchangesRef.current.push({
+        prompt: lastAiPromptRef.current || activeSession.turns?.[0]?.prompt || 'Opening Question',
+        userAnswer: leftoverAns
+      });
+      currentUserBufRef.current = '';
+    }
+
+    await teardownLiveCall();
+
+    try {
+      const res = await fetch(`${API_BASE}/api/interviews/sessions/${activeSession._id}/complete-voice`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          exchanges: exchangesRef.current
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setError(data.error || 'Could not evaluate spoken interview.');
+        return;
+      }
+      setActiveSession(data.session);
+      invalidateWorkspaceCache(['profile', 'dashboard', 'readiness']);
+      await loadWorkspace();
+    } catch (err) {
+      setError(err.message || 'Network error finishing voice interview.');
+    } finally {
+      setGradingVoice(false);
     }
   };
 
@@ -196,6 +545,7 @@ const Interviews = () => {
   };
 
   const handleAbandon = async (sessionId) => {
+    await teardownLiveCall();
     setError('');
     try {
       const res = await fetch(`${API_BASE}/api/interviews/sessions/${sessionId}/abandon`, {
@@ -215,6 +565,31 @@ const Interviews = () => {
 
   const activeTurn = activeSession?.activeTurn || null;
   const completedTurns = (activeSession?.turns || []).filter((t) => Boolean(t.answeredAt));
+  const isVoiceInProgress =
+    activeSession &&
+    activeSession.mode === 'VOICE' &&
+    activeSession.status === 'IN_PROGRESS';
+
+  const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+  const secs = String(elapsedSec % 60).padStart(2, '0');
+
+  const liveStageClass = aiSpeaking
+    ? 'is-speaking'
+    : isAnswering || liveState === 'listening'
+      ? 'is-listening'
+      : '';
+
+  const liveStatusLabel = aiSpeaking
+    ? 'AI Interviewer Speaking...'
+    : liveState === 'connecting'
+      ? 'Connecting to Gemini Live Audio...'
+      : liveState === 'thinking'
+        ? 'AI Evaluating & Responding...'
+        : isAnswering || liveState === 'listening'
+          ? 'Listening — Take your time (no interruption until Done)'
+          : liveState === 'waiting_user' || liveState === 'ready'
+            ? 'Your Turn — Click "Start Answering" when ready'
+            : 'Voice Session Ready';
 
   return (
     <div className="ws-page">
@@ -223,7 +598,7 @@ const Interviews = () => {
           <span className="cl-kicker">Interview Preparation</span>
           <h1 className="cl-title">AI Interview Practice</h1>
           <p className="cl-subtitle">
-            Role- and project-specific technical interviews with dynamic follow-up questions, rubric criteria, and preparation guidance.
+            Real-time spoken mock interviews powered by Gemini Live native voices in English, Hindi, and Hinglish — grounded in your real projects and skill gaps.
           </p>
         </div>
 
@@ -231,9 +606,11 @@ const Interviews = () => {
           {activeSession && (
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                await teardownLiveCall();
                 setActiveSession(null);
                 setAnswerText('');
+                setLiveMessages([]);
               }}
               className="cl-btn cl-btn-secondary"
             >
@@ -271,8 +648,109 @@ const Interviews = () => {
                   <Sparkles size={16} color="var(--accent-status)" />
                   Configure Personalized Interview
                 </h2>
-                <span className="cl-badge cl-badge-neutral">Text-Based Practice</span>
+                <span className="cl-badge cl-badge-success">
+                  {liveConfig.configured ? 'Gemini Live Ready' : 'API Key Missing'}
+                </span>
               </div>
+
+              <div className="iv-mode-switch" role="group" aria-label="Interview format">
+                <button
+                  type="button"
+                  className="iv-mode-card"
+                  aria-pressed={interviewMode === 'VOICE'}
+                  onClick={() => setInterviewMode('VOICE')}
+                >
+                  <span className="iv-mode-title">
+                    <Mic size={16} color="var(--accent-status)" aria-hidden="true" />
+                    Spoken Live Interview (Gemini Audio)
+                  </span>
+                  <span className="iv-mode-desc">
+                    Realistic voice conversation using Gemini Live voices with multilingual Hindi/English/Hinglish and hold-to-finish control.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="iv-mode-card"
+                  aria-pressed={interviewMode === 'TEXT'}
+                  onClick={() => setInterviewMode('TEXT')}
+                >
+                  <span className="iv-mode-title">
+                    <MessageSquare size={16} aria-hidden="true" />
+                    Written Practice
+                  </span>
+                  <span className="iv-mode-desc">
+                    Text-only step-by-step mock interview without microphone or audio playback.
+                  </span>
+                </button>
+              </div>
+
+              {interviewMode === 'VOICE' && (
+                <div className="ws-subsurface" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+                  <div>
+                    <label htmlFor="iv-lang" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      <Globe size={12} aria-hidden="true" /> Spoken Language
+                    </label>
+                    <select
+                      id="iv-lang"
+                      className="cl-select"
+                      value={languageMode}
+                      onChange={(e) => setLanguageMode(e.target.value)}
+                    >
+                      {liveConfig.languages.map((l) => (
+                        <option key={l.id} value={l.id}>{l.label}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="iv-voice" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      <Volume2 size={12} aria-hidden="true" /> Interviewer Voice (Gemini Live)
+                    </label>
+                    <select
+                      id="iv-voice"
+                      className="cl-select"
+                      value={voiceName}
+                      onChange={(e) => setVoiceName(e.target.value)}
+                    >
+                      {liveConfig.voices.map((v) => (
+                        <option key={v.id} value={v.id}>{v.label}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="iv-model" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      Gemini Live Model
+                    </label>
+                    <select
+                      id="iv-model"
+                      className="cl-select"
+                      value={liveModel}
+                      onChange={(e) => setLiveModel(e.target.value)}
+                    >
+                      {liveConfig.models.map((m) => (
+                        <option key={m.id} value={m.id}>{m.label}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="iv-turn-ctrl" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      Turn Timing (Filler Pauses)
+                    </label>
+                    <select
+                      id="iv-turn-ctrl"
+                      className="cl-select"
+                      value={turnControl}
+                      onChange={(e) => setTurnControl(e.target.value)}
+                    >
+                      <option value="manual">Done Speaking Button (Ignores &quot;umm / ahh&quot; pauses)</option>
+                      <option value="auto">Auto Pause Detection (1.8s silence)</option>
+                    </select>
+                  </div>
+                </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
                 <div>
@@ -401,22 +879,191 @@ const Interviews = () => {
                     className="cl-select"
                     style={{ width: 'auto' }}
                   >
-                    <option value={4}>4 Turns (Focused)</option>
-                    <option value={5}>5 Turns (Standard)</option>
-                    <option value={6}>6 Turns (Extended)</option>
+                    <option value={4}>4 Questions (Focused)</option>
+                    <option value={5}>5 Questions (Standard)</option>
+                    <option value={6}>6 Questions (Extended)</option>
                   </select>
                 </div>
 
                 <button
                   type="button"
                   onClick={handleStartSession}
-                  disabled={starting}
+                  disabled={starting || (interviewMode === 'VOICE' && !liveConfig.configured)}
                   className="cl-btn cl-btn-primary"
                 >
-                  <Play size={14} />
-                  {starting ? 'Preparing Interview...' : 'Start Personalized Interview'}
+                  {interviewMode === 'VOICE' ? <Mic size={14} /> : <Play size={14} />}
+                  {starting
+                    ? 'Preparing Interview...'
+                    : interviewMode === 'VOICE'
+                      ? 'Start Live Voice Interview'
+                      : 'Start Written Interview'}
                 </button>
               </div>
+            </section>
+          ) : isVoiceInProgress ? (
+            <section className="ws-pane-block" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div className="cl-match-hero" style={{ marginBottom: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                  <div>
+                    <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      {activeSession.title}
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                      Voice: {activeSession.voiceName || voiceName} • Language: {activeSession.languageMode || languageMode} • {mins}:{secs}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span className="cl-badge cl-badge-success">LIVE AUDIO</span>
+                  </div>
+                </div>
+              </div>
+
+              {liveState === 'idle' ? (
+                <div className="ws-subsurface" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', textAlign: 'center', padding: '24px' }}>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', margin: 0 }}>
+                    Ready to connect your microphone to Gemini Live voice <strong>{activeSession.voiceName || voiceName}</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    className="cl-btn cl-btn-primary"
+                    onClick={() => connectLiveInterview(activeSession)}
+                  >
+                    <Mic size={15} /> Connect Microphone &amp; Start Call
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className={`iv-voice-stage ${liveStageClass}`}>
+                    <div className="iv-orb-wrap" aria-hidden="true">
+                      <span className="iv-orb-ring outer" />
+                      <span className="iv-orb-ring inner" />
+                      <span className="iv-orb-core">
+                        {aiSpeaking ? <Volume2 size={28} /> : isAnswering ? <Mic size={28} /> : <Sparkles size={26} />}
+                      </span>
+                    </div>
+
+                    <div className="iv-state-pill" aria-live="polite">
+                      {liveStatusLabel}
+                    </div>
+
+                    <div className="iv-mic-meter" aria-label="Microphone audio level">
+                      <div
+                        className="iv-mic-meter-fill"
+                        style={{ width: `${Math.round(micLevel * 100)}%` }}
+                      />
+                    </div>
+
+                    <div className="iv-call-controls">
+                      {turnControl === 'manual' ? (
+                        isAnswering ? (
+                          <button
+                            type="button"
+                            className="cl-btn cl-btn-primary"
+                            onClick={handleFinishAnswering}
+                            style={{ backgroundColor: '#15803d', borderColor: '#15803d', color: '#ffffff' }}
+                          >
+                            <CheckCircle2 size={15} /> Done Speaking — Submit Answer
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="cl-btn cl-btn-primary"
+                            onClick={handleStartAnswering}
+                            disabled={liveState === 'connecting' || liveState === 'thinking'}
+                          >
+                            <Mic size={15} /> Start Answering
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          className="cl-btn cl-btn-secondary"
+                          aria-pressed={micMuted}
+                          onClick={handleToggleMute}
+                        >
+                          {micMuted ? <MicOff size={15} /> : <Mic size={15} />}
+                          {micMuted ? 'Unmute Mic' : 'Mute Mic'}
+                        </button>
+                      )}
+
+                      {turnControl === 'manual' && isAnswering && (
+                        <button
+                          type="button"
+                          className="cl-btn cl-btn-secondary"
+                          aria-pressed={micMuted}
+                          onClick={handleToggleMute}
+                        >
+                          {micMuted ? <MicOff size={15} /> : <Mic size={15} />}
+                          {micMuted ? 'Resume Mic' : 'Pause Mic (Keep Turn)'}
+                        </button>
+                      )}
+
+                      {aiSpeaking && (
+                        <button
+                          type="button"
+                          className="cl-btn cl-btn-secondary"
+                          onClick={handleInterruptAi}
+                        >
+                          <VolumeX size={15} /> Interrupt AI
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className="cl-btn cl-btn-danger"
+                        onClick={handleEndAndGradeVoice}
+                        disabled={gradingVoice}
+                      >
+                        {gradingVoice ? <Loader2 size={15} className="cl-spin" /> : <PhoneOff size={15} />}
+                        {gradingVoice ? 'Grading Interview...' : 'End & Grade Interview'}
+                      </button>
+                    </div>
+
+                    {turnControl === 'manual' && (
+                      <p style={{ margin: 0, fontSize: '0.74rem', color: 'var(--text-muted)', maxWidth: '54ch' }}>
+                        Manual turn mode active: feel free to think, say &quot;umm&quot;, or speak in Hindi/Hinglish/English — the AI waits until you press <strong>Done Speaking — Submit Answer</strong>.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="iv-transcript-feed" aria-live="polite" aria-label="Live conversation transcript">
+                    {liveMessages.length === 0 ? (
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', padding: '12px' }}>
+                        Live transcript captions in English / Hindi will appear here as you speak...
+                      </div>
+                    ) : (
+                      liveMessages.map((m) => (
+                        <div key={m.id} className={`iv-bubble ${m.role === 'ai' ? 'ai' : 'user'}`}>
+                          <span className="iv-bubble-who">{m.role === 'ai' ? 'AI Interviewer' : 'You'}</span>
+                          <span>{m.text}</span>
+                        </div>
+                      ))
+                    )}
+                    <div ref={feedEndRef} />
+                  </div>
+
+                  <form onSubmit={handleSendTextMidCall} style={{ display: 'flex', gap: '8px' }}>
+                    <input
+                      type="text"
+                      className="cl-input"
+                      placeholder="Optional: type or paste a technical term/snippet during the voice call..."
+                      value={sideNoteText}
+                      onChange={(e) => setSideNoteText(e.target.value)}
+                    />
+                    <button type="submit" className="cl-btn cl-btn-secondary" disabled={!sideNoteText.trim()}>
+                      <Send size={14} /> Send
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAbandon(activeSession._id)}
+                      className="cl-btn cl-btn-secondary"
+                      title="Discard interview without saving"
+                    >
+                      <Square size={13} /> Abandon
+                    </button>
+                  </form>
+                </>
+              )}
             </section>
           ) : (
             <section className="ws-pane-block" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -660,8 +1307,9 @@ const Interviews = () => {
                           {s.status === 'IN_PROGRESS' ? `Resume (${s.answeredCount}/${s.maxTurns})` : `${s.overallScore}%`}
                         </span>
                       </div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                        {formatDateTime(s.createdAt)}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        <span>{formatDateTime(s.createdAt)}</span>
+                        <span>{s.mode === 'VOICE' ? `Voice (${s.voiceName || 'Aoede'})` : 'Written'}</span>
                       </div>
                     </div>
                   );

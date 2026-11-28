@@ -1,0 +1,202 @@
+.iv-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.iv-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-btn-bg);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.iv-mode-card[aria-pressed="true"] {
+  border-color: var(--accent-status);
+  background: var(--bg-surface-tinted);
+  box-shadow: 0 0 0 1px var(--accent-status);
+}
+
+.iv-mode-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.iv-mode-desc {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.iv-voice-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 18px;
+  border-radius: 14px;
+  background: linear-gradient(155deg, var(--ws-header-bg), var(--ws-band-bg));
+  border: 1px solid var(--ws-border);
+  text-align: center;
+}
+
+.iv-orb-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 108px;
+  block-size: 108px;
+}
+
+.iv-orb-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--ws-border);
+  opacity: 0.55;
+  transition: transform 0.25s ease, border-color 0.25s ease, opacity 0.25s ease;
+}
+
+.iv-orb-ring.outer {
+  inset: -10px;
+  border-style: dashed;
+}
+
+.iv-orb-core {
+  display: grid;
+  place-items: center;
+  inline-size: 74px;
+  block-size: 74px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  color: var(--text-on-dark);
+  box-shadow: 0 10px 26px rgba(10, 17, 40, 0.22);
+}
+
+.iv-voice-stage.is-speaking .iv-orb-ring {
+  border-color: var(--accent-status);
+  opacity: 0.9;
+}
+
+.iv-voice-stage.is-listening .iv-orb-core {
+  background: #15803d;
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .iv-voice-stage.is-speaking .iv-orb-ring.inner {
+    animation: iv-pulse 1.5s ease-in-out infinite;
+  }
+  .iv-voice-stage.is-speaking .iv-orb-ring.outer {
+    animation: iv-spin 12s linear infinite;
+  }
+  .iv-voice-stage.is-listening .iv-orb-ring.inner {
+    animation: iv-pulse 2s ease-in-out infinite;
+  }
+}
+
+@keyframes iv-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.14); opacity: 1; }
+}
+
+@keyframes iv-spin {
+  to { transform: rotate(360deg); }
+}
+
+.iv-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: var(--ws-chip-bg);
+  border: 1px solid var(--ws-chip-border);
+  color: var(--text-primary);
+}
+
+.iv-mic-meter {
+  inline-size: min(100%, 260px);
+  block-size: 6px;
+  border-radius: 9999px;
+  background: var(--ws-track-bg);
+  overflow: hidden;
+}
+
+.iv-mic-meter-fill {
+  block-size: 100%;
+  background: #15803d;
+  border-radius: 9999px;
+  transition: width 0.08s linear;
+}
+
+.iv-call-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.iv-transcript-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-block-size: 320px;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--ws-split-side-bg);
+  border: 1px solid var(--ws-border-soft);
+}
+
+.iv-bubble {
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  max-inline-size: 88%;
+}
+
+.iv-bubble.ai {
+  align-self: flex-start;
+  background: var(--ws-band-bg);
+  border: 1px solid var(--ws-border);
+  color: var(--text-primary);
+}
+
+.iv-bubble.user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--text-primary);
+}
+
+.iv-bubble-who {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+@media (max-width: 640px) {
+  .iv-mode-switch {
+    grid-template-columns: 1fr;
+  }
+}

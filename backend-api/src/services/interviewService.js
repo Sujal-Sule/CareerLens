@@ -28,6 +28,10 @@ function serializeSession(session) {
     targetRole: obj.targetRole,
     jobTitle: obj.jobTitle,
     company: obj.company,
+    mode: obj.mode || 'TEXT',
+    voiceName: obj.voiceName || 'Aoede',
+    languageMode: obj.languageMode || 'MULTILINGUAL',
+    liveModel: obj.liveModel || 'models/gemini-3.8-live',
     contextSnapshot: obj.contextSnapshot || { projectsUsed: [], gapsTargeted: [], strongSkillsUsed: [] },
     status: obj.status,
     maxTurns: obj.maxTurns,
@@ -220,7 +224,16 @@ async function getInterviewContextPreview(userId, { targetType = 'GENERAL', targ
   };
 }
 
-async function startInterviewSession(userId, { targetType = 'GENERAL', targetKey = '', targetRole = '', maxTurns = 5 } = {}) {
+async function startInterviewSession(userId, {
+  targetType = 'GENERAL',
+  targetKey = '',
+  targetRole = '',
+  maxTurns = 5,
+  mode = 'VOICE',
+  voiceName = 'Aoede',
+  languageMode = 'MULTILINGUAL',
+  liveModel = 'models/gemini-3.8-live'
+} = {}) {
   const ctx = await gatherStudentInterviewContext(userId, { targetType, targetKey, targetRole });
   const clampedTurns = Math.max(2, Math.min(8, Number(maxTurns) || 5));
 
@@ -237,6 +250,10 @@ async function startInterviewSession(userId, { targetType = 'GENERAL', targetKey
     targetRole: ctx.targetRole,
     jobTitle: ctx.jobTitle,
     company: ctx.company,
+    mode: mode === 'TEXT' ? 'TEXT' : 'VOICE',
+    voiceName: String(voiceName || 'Aoede'),
+    languageMode: ['MULTILINGUAL', 'ENGLISH', 'HINDI'].includes(languageMode) ? languageMode : 'MULTILINGUAL',
+    liveModel: String(liveModel || 'models/gemini-3.8-live'),
     contextSnapshot: {
       projectsUsed: ctx.studentProjects.map((p) => p.title),
       gapsTargeted: ctx.gaps,
@@ -432,10 +449,76 @@ async function abandonInterviewSession(userId, sessionId) {
   return serializeSession(session);
 }
 
+async function completeVoiceSession(userId, sessionId, exchanges = []) {
+  const session = await InterviewSession.findOne({ _id: sessionId, user: userId });
+  if (!session) throw new Error('Interview session not found.');
+  if (session.status === 'COMPLETED') {
+    return { session: serializeSession(session) };
+  }
+
+  const cleanExchanges = (Array.isArray(exchanges) ? exchanges : [])
+    .filter((ex) => String(ex?.userAnswer || '').trim().length > 0);
+
+  if (cleanExchanges.length === 0) {
+    session.status = 'ABANDONED';
+    await session.save();
+    return { session: serializeSession(session) };
+  }
+
+  const ctx = await gatherStudentInterviewContext(userId, {
+    targetType: session.targetType,
+    targetKey: session.targetKey,
+    targetRole: session.targetRole
+  });
+
+  const evaluatedTurns = [];
+  for (let idx = 0; idx < cleanExchanges.length; idx++) {
+    const ex = cleanExchanges[idx];
+    const promptText = String(ex.prompt || session.turns[idx]?.prompt || `Question ${idx + 1}`).trim();
+    const matchedProj = ctx.studentProjects.find(
+      (p) => promptText.toLowerCase().includes(String(p.title || '').toLowerCase())
+    ) || ctx.studentProjects[0] || null;
+    const focusSkill =
+      ex.focusSkill ||
+      ctx.gaps.find((g) => promptText.toLowerCase().includes(g.toLowerCase())) ||
+      ctx.studentSkills.find((s) => promptText.toLowerCase().includes(s.toLowerCase())) ||
+      session.turns[idx]?.focusSkill ||
+      ctx.targetRole;
+
+    const turnSeed = {
+      turnIndex: idx + 1,
+      turnType: idx === 0 ? 'PROJECT_DEEP_DIVE' : 'FOLLOW_UP',
+      focusSkill,
+      projectTitle: matchedProj?.title || '',
+      prompt: promptText,
+      criteriaFocus: ['Technical Depth', 'Evidence Grounding', 'Trade-offs & Edge Cases', 'Clarity & Structure']
+    };
+
+    const evalResult = await evaluateTurnRemote(turnSeed, String(ex.userAnswer), matchedProj);
+    evaluatedTurns.push({
+      ...turnSeed,
+      userAnswer: String(ex.userAnswer).trim(),
+      answeredAt: new Date(),
+      evaluation: evalResult
+    });
+  }
+
+  session.turns = evaluatedTurns;
+  const avg =
+    evaluatedTurns.reduce((acc, t) => acc + (t.evaluation?.evaluationScore ?? 0), 0) /
+    evaluatedTurns.length;
+  session.overallScore = Math.round(avg * 100);
+
+  await finalizeInterviewSession(userId, session);
+  return { session: serializeSession(session) };
+}
+
 module.exports = {
+  gatherStudentInterviewContext,
   getInterviewContextPreview,
   startInterviewSession,
   submitInterviewTurn,
+  completeVoiceSession,
   listInterviewSessions,
   getInterviewSession,
   abandonInterviewSession
