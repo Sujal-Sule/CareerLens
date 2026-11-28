@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CareerLens Job Capture</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="cl-ext-shell">
+    <header class="cl-ext-header">
+      <div class="cl-ext-brand">
+        <img src="../icons/icon-48.png" alt="CareerLens" class="cl-ext-logo" />
+        <div>
+          <div class="cl-ext-title">CareerLens</div>
+          <div id="connSubtitle" class="cl-ext-subtitle">Checking session...</div>
+        </div>
+      </div>
+      <div class="cl-ext-header-actions">
+        <button type="button" id="openInboxBtn" class="cl-btn-icon" title="Open CareerLens Job Inbox">
+          Inbox ↗
+        </button>
+        <button type="button" id="logoutBtn" class="cl-btn-icon hidden" title="Disconnect account">
+          Sign out
+        </button>
+      </div>
+    </header>
+
+    <div id="alertBanner" class="cl-alert hidden" role="alert"></div>
+
+    <section id="authSection" class="cl-card hidden">
+      <div class="cl-section-kicker">Account Connection</div>
+      <h2 class="cl-section-heading">Connect to CareerLens</h2>
+      <p class="cl-muted">
+        Link your session to capture job postings directly into your Job Inbox and readiness tracker.
+      </p>
+
+      <button type="button" id="syncWebTabBtn" class="cl-btn cl-btn-secondary cl-full">
+        Connect from Open CareerLens Tab
+      </button>
+
+      <div class="cl-divider"><span>or sign in with email</span></div>
+
+      <form id="loginForm" class="cl-form">
+        <label class="cl-field">
+          <span>Email</span>
+          <input id="loginEmail" type="email" required placeholder="student@example.com" autocomplete="email" />
+        </label>
+        <label class="cl-field">
+          <span>Password</span>
+          <input id="loginPassword" type="password" required placeholder="Enter password" autocomplete="current-password" />
+        </label>
+
+        <details class="cl-details">
+          <summary>Server Endpoints</summary>
+          <div class="cl-form cl-mt-sm">
+            <label class="cl-field">
+              <span>Backend API URL</span>
+              <input id="apiBaseInput" type="url" value="http://localhost:3000" />
+            </label>
+          </div>
+        </details>
+
+        <button type="submit" id="loginSubmitBtn" class="cl-btn cl-btn-primary cl-full">
+          Sign In &amp; Connect
+        </button>
+      </form>
+    </section>
+
+    <main id="captureSection" class="cl-card hidden">
+      <div class="cl-detect-top">
+        <span id="adapterBadge" class="cl-badge cl-badge-neutral">Scanning page...</span>
+        <div class="cl-detect-actions">
+          <button type="button" id="captureSelectionBtn" class="cl-btn-link">Use Selection</button>
+          <span class="cl-sep">·</span>
+          <button type="button" id="extractPageBtn" class="cl-btn-link">Extract Page</button>
+          <span class="cl-sep">·</span>
+          <button type="button" id="rescanBtn" class="cl-btn-link">Re-detect</button>
+        </div>
+      </div>
+
+      <div id="applicationConfirmationCard" class="cl-result-banner hidden" style="border-color: #10B981; background: rgba(16, 185, 129, 0.08); margin-bottom: 10px;">
+        <div class="cl-result-head">
+          <span class="cl-badge" style="background:#10B981; color:#ffffff;">Application Submitted Detected</span>
+          <button type="button" id="dismissConfirmationBtn" class="cl-btn-link" style="color:var(--text-muted); font-size:11px;">Dismiss</button>
+        </div>
+        <div id="confirmationTitle" class="cl-result-title" style="margin-top:6px;">Did you just apply?</div>
+        <div id="confirmationSubtitle" class="cl-muted-xs" style="margin-bottom:8px;">
+          CareerLens detected an application confirmation. Confirm below to update your tracking pipeline.
+        </div>
+        <div class="cl-form" style="gap:6px;">
+          <label class="cl-field" style="margin-bottom:4px;">
+            <span style="font-size:11px;">Link to Opportunity</span>
+            <select id="confirmOpportunitySelect" class="cl-select" style="font-size:12px; padding:6px 8px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text);"></select>
+          </label>
+          <label class="cl-field" style="margin-bottom:6px;">
+            <span style="font-size:11px;">Application Note</span>
+            <input id="confirmNoteInput" type="text" placeholder="e.g. Applied via career portal" style="font-size:12px; padding:6px 8px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text);" />
+          </label>
+          <div style="display:flex; gap:8px;">
+            <button type="button" id="markAppliedBtn" class="cl-btn cl-btn-primary cl-btn-sm cl-flex-1" style="background:#10B981; border-color:#059669;">
+              ✓ Mark as Applied
+            </button>
+            <button type="button" id="markPreparingBtn" class="cl-btn cl-btn-secondary cl-btn-sm" style="font-size:11px;">
+              Track Preparing
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="unsupportedNotice" class="cl-callout hidden">
+        <strong>Unsupported or Dynamic Layout</strong>
+        <p id="unsupportedText" class="cl-callout-text">
+          Highlight the job description on this page and click Use Selection, or click Extract Page.
+        </p>
+      </div>
+
+      <div id="emailContextBanner" class="cl-callout hidden" style="border-color: #6366F1; background: rgba(99, 102, 241, 0.08); margin-bottom: 10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <strong style="font-size:11px; color:#4F46E5;">Webmail Message Captured</strong>
+          <span id="emailProviderLabel" class="cl-badge cl-badge-neutral" style="font-size:10px;">GMAIL</span>
+        </div>
+        <div id="emailSenderLine" class="cl-muted-xs" style="margin-top:4px; word-break:break-word;"></div>
+        <div id="emailSubjectLine" class="cl-muted-xs" style="margin-top:2px; font-weight:600; color:var(--text);"></div>
+      </div>
+
+      <div id="ingestedCard" class="cl-result-banner hidden">
+        <div class="cl-result-head">
+          <span id="ingestedStatusBadge" class="cl-badge cl-badge-ok">Queued</span>
+          <span id="ingestedTime" class="cl-muted-xs"></span>
+        </div>
+
+        <div id="ingestedTitle" class="cl-result-title"></div>
+        <div id="ingestedSub" class="cl-muted-xs"></div>
+
+        <div id="progressStepper" class="cl-stepper hidden">
+          <div id="stepQueued" class="cl-step">
+            <span class="cl-step-dot"></span>
+            <span>Queued</span>
+          </div>
+          <div id="stepExtracting" class="cl-step">
+            <span class="cl-step-dot"></span>
+            <span>Extracting JD</span>
+          </div>
+          <div id="stepMatching" class="cl-step">
+            <span class="cl-step-dot"></span>
+            <span>Matching Skills</span>
+          </div>
+        </div>
+
+        <div id="failureBox" class="cl-failure-box hidden">
+          <div id="failureReason" class="cl-failure-text"></div>
+          <button type="button" id="retryAnalyzeBtn" class="cl-btn cl-btn-secondary cl-btn-sm">
+            Retry Analysis
+          </button>
+        </div>
+
+        <div id="matchResultBox" class="cl-match-box hidden">
+          <div class="cl-score-row">
+            <div class="cl-score-pill">
+              <span id="matchScoreValue" class="cl-score-num">--%</span>
+              <span class="cl-score-label">Match</span>
+            </div>
+            <div class="cl-metrics-grid">
+              <div class="cl-metric-chip cl-metric-gap">
+                <strong id="gapTotalCount">0</strong>
+                <span>Gap Count</span>
+              </div>
+              <div class="cl-metric-chip cl-metric-strong">
+                <strong id="strongCount">0</strong>
+                <span>Strong</span>
+              </div>
+              <div class="cl-metric-chip cl-metric-weak">
+                <strong id="weakCount">0</strong>
+                <span>Weak</span>
+              </div>
+              <div class="cl-metric-chip cl-metric-missing">
+                <strong id="missingCount">0</strong>
+                <span>Missing</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="matchDisclaimer" class="cl-disclaimer hidden"></div>
+
+          <div class="cl-ev-tabs" role="tablist">
+            <button type="button" id="tabMissingBtn" class="cl-ev-tab active" data-tab="missing">
+              Missing (<span id="tabMissingCount">0</span>)
+            </button>
+            <button type="button" id="tabWeakBtn" class="cl-ev-tab" data-tab="weak">
+              Weak (<span id="tabWeakCount">0</span>)
+            </button>
+            <button type="button" id="tabStrongBtn" class="cl-ev-tab" data-tab="strong">
+              Strong (<span id="tabStrongCount">0</span>)
+            </button>
+          </div>
+
+          <ul id="evidenceList" class="cl-ev-list"></ul>
+        </div>
+
+        <div class="cl-result-actions">
+          <button type="button" id="openAnalysisBtn" class="cl-btn cl-btn-primary cl-btn-sm cl-flex-1">
+            Open Full Analysis ↗
+          </button>
+          <button type="button" id="reanalyzeBtn" class="cl-btn cl-btn-secondary cl-btn-sm">
+            Re-analyze
+          </button>
+        </div>
+      </div>
+
+      <div class="cl-form">
+        <label class="cl-field">
+          <span>Role Title</span>
+          <input id="jobTitleInput" type="text" placeholder="e.g. Software Development Engineer" />
+        </label>
+
+        <div class="cl-grid-2">
+          <label class="cl-field">
+            <span>Employer</span>
+            <input id="jobCompanyInput" type="text" placeholder="Company name" />
+          </label>
+          <label class="cl-field">
+            <span>Location</span>
+            <input id="jobLocationInput" type="text" placeholder="Remote / City" />
+          </label>
+        </div>
+
+        <div class="cl-field">
+          <div class="cl-field-row">
+            <span>Captured Description</span>
+            <span id="textCharCount" class="cl-count">0 chars</span>
+          </div>
+          <textarea
+            id="jobTextInput"
+            rows="4"
+            placeholder="Detected job description appears here. Highlight text on any site or paste manually."
+          ></textarea>
+        </div>
+
+        <div class="cl-url-row">
+          <span class="cl-muted-xs" id="jobUrlDisplay">No URL detected</span>
+        </div>
+
+        <button type="button" id="analyzeBtn" class="cl-btn cl-btn-primary cl-full">
+          Analyze &amp; Save to CareerLens
+        </button>
+      </div>
+    </main>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
