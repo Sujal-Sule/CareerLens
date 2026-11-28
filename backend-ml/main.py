@@ -14,6 +14,14 @@ from skill_catalog import (
     get_catalog_summary,
     evaluate_candidate_match
 )
+from assessment_engine import (
+    select_next_question,
+    evaluate_response
+)
+from interview_engine import (
+    generate_next_interview_turn,
+    evaluate_interview_answer
+)
 
 app = FastAPI(title="CareerLens Intelligence Engine")
 
@@ -681,3 +689,71 @@ async def extract_job_description(request: Request):
         source_url = query_url
 
     return extract_jd_entities(combined_text, source_url)
+
+
+class NextQuestionRequest(BaseModel):
+    target_skills: List[str] = []
+    answered_history: List[dict] = []
+    current_difficulty: str = "MEDIUM"
+
+
+class EvaluateAnswerRequest(BaseModel):
+    question: dict
+    selected_option_index: Optional[int] = None
+    answer_text: Optional[str] = ""
+
+
+@app.post("/assessments/next-question")
+def assessment_next_question(req: NextQuestionRequest):
+    return select_next_question(
+        target_skills=req.target_skills,
+        answered_history=req.answered_history,
+        current_difficulty=req.current_difficulty
+    )
+
+
+@app.post("/assessments/evaluate-answer")
+def assessment_evaluate_answer(req: EvaluateAnswerRequest):
+    return evaluate_response(
+        question=req.question,
+        selected_option_index=req.selected_option_index,
+        answer_text=req.answer_text
+    )
+
+
+class InterviewNextTurnRequest(BaseModel):
+    target_role: str = "Full-Stack Developer"
+    job_title: str = ""
+    company: str = ""
+    gaps: List[str] = []
+    student_projects: List[dict] = []
+    student_skills: List[str] = []
+    turn_history: List[dict] = []
+
+
+class InterviewEvaluateRequest(BaseModel):
+    turn: dict
+    answer_text: str = ""
+    project_context: Optional[dict] = None
+
+
+@app.post("/interviews/next-turn")
+def interview_next_turn(req: InterviewNextTurnRequest):
+    return generate_next_interview_turn(
+        target_role=req.target_role,
+        job_title=req.job_title,
+        company=req.company,
+        gaps=req.gaps,
+        student_projects=req.student_projects,
+        student_skills=req.student_skills,
+        turn_history=req.turn_history
+    )
+
+
+@app.post("/interviews/evaluate-answer")
+def interview_evaluate_answer(req: InterviewEvaluateRequest):
+    return evaluate_interview_answer(
+        turn=req.turn,
+        answer_text=req.answer_text,
+        project_context=req.project_context
+    )

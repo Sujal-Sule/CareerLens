@@ -305,6 +305,10 @@ export const SocketProvider = ({ children }) => {
       window.dispatchEvent(new CustomEvent('careerlens:readiness_updated', { detail: data }));
     });
 
+    socket.on('ASSESSMENT_COMPLETED', (data) => {
+      window.dispatchEvent(new CustomEvent('careerlens:assessment_completed', { detail: data }));
+    });
+
     return () => {
       socket.disconnect();
       socketRef.current = null;

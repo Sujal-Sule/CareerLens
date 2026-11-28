@@ -177,6 +177,14 @@ function emitReadinessUpdated(userId, payload) {
   broadcastEvent(userId, 'READINESS_UPDATED', payload);
 }
 
+function emitAssessmentCompleted(userId, payload) {
+  broadcastEvent(userId, 'ASSESSMENT_COMPLETED', payload);
+}
+
+function emitInterviewCompleted(userId, payload) {
+  broadcastEvent(userId, 'INTERVIEW_COMPLETED', payload);
+}
+
 module.exports = {
   broadcastEvent,
   notifyUser,
@@ -185,5 +193,7 @@ module.exports = {
   emitRunFailed,
   emitOpportunityUpdated,
   emitEvidenceUpdated,
-  emitReadinessUpdated
+  emitReadinessUpdated,
+  emitAssessmentCompleted,
+  emitInterviewCompleted
 };

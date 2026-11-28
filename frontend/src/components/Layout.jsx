@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, Briefcase, ChevronsLeft, Compass, Home, Layers, LogOut, User, UserCircle2 } from 'lucide-react';
+import { Bell, Briefcase, ChevronsLeft, ClipboardCheck, Compass, Home, Layers, LogOut, User, UserCircle2 } from 'lucide-react';
 import { clearWorkspaceCache, getWorkspaceCache, setWorkspaceCache } from '../utils/workspaceCache';
 import { API_BASE } from '../utils/opportunityHelpers';
 import { getAccountInitials } from '../utils/accountHelpers';
@@ -57,6 +57,7 @@ export default function Layout() {
     pathname.startsWith('/dashboard') ||
     pathname.startsWith('/jobs') ||
     pathname.startsWith('/readiness') ||
+    pathname.startsWith('/assessments') ||
     pathname.startsWith('/profile');
 
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
@@ -207,6 +208,15 @@ export default function Layout() {
             >
               <Compass size={18} strokeWidth={1.9} className="sidebar-nav-svg" aria-hidden="true" />
               <span className="sidebar-label">Readiness</span>
+            </NavLink>
+            <NavLink
+              to="/assessments"
+              className={({ isActive }) => `sidebar-icon ${isActive ? 'active' : ''}`}
+              aria-label="Adaptive Assessments"
+              title={sidebarExpanded ? undefined : 'Assessments'}
+            >
+              <ClipboardCheck size={18} strokeWidth={1.9} className="sidebar-nav-svg" aria-hidden="true" />
+              <span className="sidebar-label">Assessments</span>
             </NavLink>
             <NavLink
               to="/profile"

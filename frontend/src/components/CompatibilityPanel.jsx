@@ -19,6 +19,7 @@ const CompatibilityPanel = ({
   matchLoading,
   fallbackScore = 0,
   evidenceLookup = {},
+  opportunityId = '',
   onRecalculate,
   onMatchOverride,
   onSelectTab
@@ -388,6 +389,15 @@ const CompatibilityPanel = ({
                       ? (hasEvidence ? `Verified across ${evNode.evidence.length} recorded portfolio & resume sources.` : 'Direct match verified with profile skills.')
                       : (item.suggestedAction || item.explanation)}
                   </span>
+                  {!isStrength && (
+                    <Link
+                      to={`/assessments?${opportunityId ? `targetType=OPPORTUNITY&targetKey=${opportunityId}&` : ''}skill=${encodeURIComponent(item.skill)}`}
+                      className="dash-text-link"
+                      style={{ fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap' }}
+                    >
+                      Verify via Assessment &rarr;
+                    </Link>
+                  )}
                 </div>
 
                 {hasEvidence && (

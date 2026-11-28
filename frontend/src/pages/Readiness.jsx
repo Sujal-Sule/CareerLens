@@ -1016,7 +1016,16 @@ const Readiness = () => {
                               </span>
                             </div>
 
-                            <div style={{ display: 'inline-flex', gap: 3 }}>
+                            <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                              {step.skillName && step.status !== 'COMPLETED' && (
+                                <Link
+                                  to={`/assessments?targetType=${encodeURIComponent(readiness.activeTargetType || 'ROLE')}&targetKey=${encodeURIComponent(readiness.activeTargetKey || '')}&skill=${encodeURIComponent(step.skillName)}`}
+                                  className="cl-btn cl-btn-secondary"
+                                  style={{ padding: '3px 8px', fontSize: '0.7rem', textDecoration: 'none' }}
+                                >
+                                  Assess
+                                </Link>
+                              )}
                               {STEP_STATUS_OPTIONS.map((opt) => {
                                 const active = step.status === opt.value;
                                 return (

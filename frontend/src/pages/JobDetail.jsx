@@ -766,6 +766,7 @@ const JobDetail = () => {
                 matchLoading={matchLoading}
                 fallbackScore={opp.matchScore}
                 evidenceLookup={detail.evidenceLookup || {}}
+                opportunityId={opp._id}
                 onRecalculate={handleRecalculateMatch}
                 onMatchOverride={handleMatchOverride}
                 onSelectTab={setActiveTab}

@@ -8,7 +8,7 @@ const connectorAccountSchema = new mongoose.Schema({
   },
   provider: {
     type: String,
-    enum: ['GITHUB', 'GOOGLE'],
+    enum: ['GITHUB', 'GOOGLE', 'OUTLOOK'],
     required: true
   },
   providerAccountId: {
@@ -16,6 +16,7 @@ const connectorAccountSchema = new mongoose.Schema({
     required: true
   },
   username: String,
+  emailAddress: String,
   displayName: String,
   profileUrl: String,
   avatarUrl: String,
@@ -55,7 +56,11 @@ const connectorAccountSchema = new mongoose.Schema({
     pullRequestsTotal: { type: Number, default: 0 },
     issuesTotal: { type: Number, default: 0 },
     githubEvidenceCount: { type: Number, default: 0 },
-    webhookReposCount: { type: Number, default: 0 }
+    webhookReposCount: { type: Number, default: 0 },
+    emailMessagesScanned: { type: Number, default: 0 },
+    emailOpportunitiesCreated: { type: Number, default: 0 },
+    emailDuplicatesSkipped: { type: Number, default: 0 },
+    emailUnrelatedSkipped: { type: Number, default: 0 }
   },
   status: {
     type: String,

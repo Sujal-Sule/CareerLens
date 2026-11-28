@@ -17,6 +17,8 @@ const githubRoutes = require('./src/routes/github');
 const readinessRoutes = require('./src/routes/readiness');
 const notificationRoutes = require('./src/routes/notifications');
 const emailRoutes = require('./src/routes/email');
+const assessmentRoutes = require('./src/routes/assessments');
+const interviewRoutes = require('./src/routes/interviews');
 const auth = require('./src/middleware/auth');
 const http = require('http');
 const { initSocketServer } = require('./src/services/socketService');
@@ -53,6 +55,8 @@ app.use('/api/github', githubRoutes);
 app.use('/api/readiness', readinessRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/email', emailRoutes);
+app.use('/api/assessments', assessmentRoutes);
+app.use('/api/interviews', interviewRoutes);
 
 app.get('/health', (req, res) => {
   res.json({ 
