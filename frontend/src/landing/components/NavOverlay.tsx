@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { LayoutDashboard, LogIn } from "lucide-react";
 import Roll from "./Roll";
+import { transitionNavigate } from "../../utils/viewTransitionNavigate";
 
 export interface MenuItem {
   id: string;
@@ -26,6 +27,7 @@ export default function NavOverlay({
   isLoggedIn?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!open) return;
@@ -68,7 +70,14 @@ export default function NavOverlay({
           <Link
             className="nav-overlay-cta"
             to={authPath}
-            onClick={onClose}
+            onClick={(e) => {
+              e.preventDefault();
+              onClose();
+              try {
+                sessionStorage.setItem("careerlens_booted", "1");
+              } catch {}
+              transitionNavigate(navigate, authPath, "forward");
+            }}
           >
             <Roll>{isLoggedIn ? "Open Dashboard" : "Log In / Register"}</Roll>
             {isLoggedIn ? <LayoutDashboard size={16} /> : <LogIn size={16} />}

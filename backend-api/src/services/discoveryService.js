@@ -4,6 +4,7 @@ const Opportunity = require('../models/Opportunity');
 const StudentProfile = require('../models/StudentProfile');
 const Skill = require('../models/Skill');
 const ReadinessResult = require('../models/ReadinessResult');
+const User = require('../models/User');
 const { enqueueOpportunityProcessing } = require('./ingestionQueueService');
 
 const SKILL_KEYWORDS = [
@@ -168,7 +169,8 @@ async function getDiscoveredRecommendations(userId, { search = '', remoteOnly = 
     await refreshDiscoveredJobsFeed();
   }
 
-  const [profile, skills, userOpps, discovered] = await Promise.all([
+  const [user, profile, skills, userOpps, discovered] = await Promise.all([
+    User.findById(userId).select('location').lean(),
     StudentProfile.findOne({ user: userId }).lean(),
     Skill.find({ user: userId }).lean(),
     Opportunity.find({ user: userId }).select('url title company').lean(),
@@ -182,6 +184,11 @@ async function getDiscoveredRecommendations(userId, { search = '', remoteOnly = 
   }
 
   const targetRoles = (profile?.targetRoles || []).map((r) => r.toLowerCase());
+  const userLocation = String(user?.location || '').trim().toLowerCase();
+  const userLocationTokens = userLocation
+    .split(/[\s,/]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 3);
   const existingUrls = new Set(userOpps.map((o) => String(o.url || '').toLowerCase()).filter(Boolean));
   const existingTitleCompany = new Set(
     userOpps.map((o) => `${String(o.title || '').toLowerCase()}|${String(o.company || '').toLowerCase()}`)
@@ -222,7 +229,14 @@ async function getDiscoveredRecommendations(userId, { search = '', remoteOnly = 
 
       const skillRatio = reqSkills.length > 0 ? matchedSkills.length / reqSkills.length : 0.35;
       const roleBoost = targetRoles.some((tr) => dj.title.toLowerCase().includes(tr.split(' ')[0])) ? 0.15 : 0;
-      const fitScore = Math.min(98, Math.round((skillRatio * 85) + (roleBoost * 100)));
+      const djLoc = String(dj.location || '').toLowerCase();
+      const matchesLocationPref = Boolean(
+        userLocation &&
+        ((userLocation.includes('remote') && dj.remote) ||
+          userLocationTokens.some((tok) => djLoc.includes(tok)))
+      );
+      const locationBoost = matchesLocationPref ? 0.05 : 0;
+      const fitScore = Math.min(98, Math.round((skillRatio * 80) + (roleBoost * 100) + (locationBoost * 100)));
 
       const basisParts = [];
       if (matchedSkills.length > 0) {
@@ -231,6 +245,7 @@ async function getDiscoveredRecommendations(userId, { search = '', remoteOnly = 
         basisParts.push('Stretch role relative to current skill graph');
       }
       if (roleBoost > 0) basisParts.push('aligns with target role');
+      if (matchesLocationPref) basisParts.push('matches location preference');
 
       const alreadyInInbox =
         existingUrls.has(String(dj.url || '').toLowerCase()) ||

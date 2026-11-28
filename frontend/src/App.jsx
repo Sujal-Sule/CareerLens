@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
@@ -10,9 +10,8 @@ import Readiness from './pages/Readiness';
 import Assessments from './pages/Assessments';
 import Interviews from './pages/Interviews';
 import Intelligence from './pages/Intelligence';
+import LandingPage from './landing/LandingPage';
 import { SocketProvider } from './context/SocketContext';
-
-const LandingPage = lazy(() => import('./landing/LandingPage'));
 
 const ScrollToTop = () => {
   const { pathname } = useLocation();
@@ -34,14 +33,7 @@ function App() {
     <BrowserRouter>
       <ScrollToTop />
       <Routes>
-        <Route
-          path="/"
-          element={
-            <Suspense fallback={<div style={{ minHeight: '100vh', background: '#CCD6F0' }} />}>
-              <LandingPage />
-            </Suspense>
-          }
-        />
+        <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
         
         <Route element={

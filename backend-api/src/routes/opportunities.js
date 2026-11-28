@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const mongoose = require('mongoose');
 const router = express.Router();
 const auth = require('../middleware/auth');
@@ -496,7 +498,25 @@ router.delete('/:id', auth, async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'Opportunity not found' });
     }
 
-    await MatchResult.deleteMany({ user: req.user._id, opportunity: opportunity._id });
+    await Promise.all([
+      MatchResult.deleteMany({ user: req.user._id, opportunity: opportunity._id }),
+      Application.deleteMany({ user: req.user._id, opportunity: opportunity._id })
+    ]);
+
+    if (opportunity.sourceDocument) {
+      const removedDoc = await SourceDocument.findOneAndDelete({
+        _id: opportunity.sourceDocument,
+        user: req.user._id
+      });
+      if (removedDoc?.fileUrl) {
+        const uploadsRoot = path.resolve(__dirname, '../../uploads');
+        const resolvedPath = path.resolve(removedDoc.fileUrl);
+        if (resolvedPath.startsWith(uploadsRoot) && fs.existsSync(resolvedPath)) {
+          fs.unlinkSync(resolvedPath);
+        }
+      }
+    }
+
     await refreshReadinessIfInitialized(req.user._id, { triggerReason: 'DATA_CHANGE' });
 
     eventBus.emitOpportunityUpdated(req.user._id, {

@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const { Worker } = require('bullmq');
 const connection = require('../config/redis').connection;
 const axios = require('axios');
@@ -160,6 +162,15 @@ const processingWorker = new Worker('processing-queue', async job => {
         { jobId: job.id },
         { status: 'COMPLETED', progress: 100, completedAt: new Date() }
       );
+      if (fileUrl) {
+        const uploadsRoot = path.resolve(__dirname, '../../uploads');
+        const resolvedUpload = path.resolve(__dirname, '../../', fileUrl);
+        if (resolvedUpload.startsWith(uploadsRoot) && fs.existsSync(resolvedUpload)) {
+          try {
+            fs.unlinkSync(resolvedUpload);
+          } catch {}
+        }
+      }
       await refreshReadinessIfInitialized(userId, { triggerReason: 'DATA_CHANGE' });
 
       eventBus.emitRunCompleted({
@@ -545,7 +556,8 @@ const processingWorker = new Worker('processing-queue', async job => {
         title: 'GitHub Sync Failed',
         message: err.message,
         actionUrl: '/profile?tab=github',
-        metadata: { error: err.message }
+        metadata: { error: err.message },
+        dedupKey: `github_sync_fail_${userId}`
       });
       throw err;
     }

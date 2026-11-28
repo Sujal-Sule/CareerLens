@@ -2,6 +2,8 @@ require('dotenv').config();
 const express = require('express');
 const morgan = require('morgan');
 const cors = require('cors');
+const mongoose = require('mongoose');
+const axios = require('axios');
 const connectDB = require('./src/config/db');
 const { connection } = require('./src/config/redis');
 const upload = require('./src/config/upload');
@@ -60,11 +62,32 @@ app.use('/api/assessments', assessmentRoutes);
 app.use('/api/interviews', interviewRoutes);
 app.use('/api/intelligence', intelligenceRoutes);
 
-app.get('/health', (req, res) => {
-  res.json({ 
-    status: 'ok', 
+app.get('/health', async (req, res) => {
+  const mongoStates = {
+    0: 'disconnected',
+    1: 'connected',
+    2: 'connecting',
+    3: 'disconnecting'
+  };
+  const mongoStatus = mongoStates[mongoose.connection.readyState] || 'unknown';
+
+  const mlBaseUrl = (process.env.ML_SERVICE_URL || 'http://localhost:8000').replace(/\/$/, '');
+  let mlServiceStatus = 'unreachable';
+  try {
+    const mlRes = await axios.get(`${mlBaseUrl}/health`, { timeout: 1500 });
+    if (mlRes.status >= 200 && mlRes.status < 300) {
+      mlServiceStatus = 'ok';
+    }
+  } catch {}
+
+  res.json({
+    status: 'ok',
     service: 'CareerLens API',
-    redisStatus: connection.status 
+    mongoStatus,
+    redisStatus: connection.status,
+    mlServiceStatus,
+    uptimeSeconds: Math.round(process.uptime()),
+    timestamp: new Date().toISOString()
   });
 });
 

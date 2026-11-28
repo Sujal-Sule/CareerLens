@@ -1,7 +1,9 @@
+const crypto = require('crypto');
 const Notification = require('../models/Notification');
 const socketService = require('./socketService');
 const { connection } = require('../config/redis');
 
+const INSTANCE_ID = `${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
 let redisPublisher = null;
 let redisSubscriber = null;
 
@@ -21,6 +23,7 @@ try {
       if (channel === 'careerlens:realtime_events') {
         try {
           const parsed = JSON.parse(message);
+          if (parsed.originId === INSTANCE_ID) return;
           if (parsed.userId) {
             socketService.emitToUser(parsed.userId, parsed.event, parsed.payload);
           } else {
@@ -45,7 +48,7 @@ function broadcastEvent(userId, event, payload) {
 
   if (redisPublisher && redisPublisher.status === 'ready') {
     try {
-      redisPublisher.publish('careerlens:realtime_events', JSON.stringify({ userId, event, payload })).catch(() => {});
+      redisPublisher.publish('careerlens:realtime_events', JSON.stringify({ originId: INSTANCE_ID, userId, event, payload })).catch(() => {});
     } catch {}
   }
 }

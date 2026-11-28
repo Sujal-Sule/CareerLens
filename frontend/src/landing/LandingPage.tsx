@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { transitionNavigate } from "../utils/viewTransitionNavigate";
 import "@fontsource-variable/manrope";
 import "@fontsource/instrument-serif/400.css";
 import "@fontsource/instrument-serif/400-italic.css";
@@ -364,7 +365,19 @@ export default function LandingPage() {
   const [motionEnabled, setMotionEnabled] = useState(!reduced.current);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
+  const navigate = useNavigate();
   const authPath = isLoggedIn ? "/dashboard" : "/login";
+
+  const handleAuthNav = useCallback(
+    (e: React.MouseEvent<HTMLAnchorElement>) => {
+      e.preventDefault();
+      try {
+        sessionStorage.setItem("careerlens_booted", "1");
+      } catch {}
+      transitionNavigate(navigate, authPath, "forward");
+    },
+    [navigate, authPath],
+  );
 
   useEffect(() => {
     try {
@@ -625,7 +638,7 @@ export default function LandingPage() {
           >
             {motionEnabled ? <Pause size={14} /> : <Play size={14} />}
           </button>
-          <Link className="nav-cta" to={authPath}>
+          <Link className="nav-cta" to={authPath} onClick={handleAuthNav}>
             <Roll>{isLoggedIn ? "Dashboard" : "Log In"}</Roll>
             {isLoggedIn ? <LayoutDashboard size={15} /> : <LogIn size={15} />}
           </Link>
@@ -1614,6 +1627,7 @@ export default function LandingPage() {
               </h2>
               <Link
                 to={authPath}
+                onClick={handleAuthNav}
                 className="closing-button"
                 data-magnetic
                 aria-label={isLoggedIn ? "Open your dashboard" : "Log in to CareerLens"}
@@ -1627,7 +1641,7 @@ export default function LandingPage() {
                   ? "Your session is active. Open your dashboard to view matches and verify your evidence."
                   : "Start at your profile to assemble verified skills and link them to real opportunities."}
               </p>
-              <Link to={authPath} className="text-link">
+              <Link to={authPath} onClick={handleAuthNav} className="text-link">
                 <Roll>{isLoggedIn ? "Open Dashboard" : "Sign In to CareerLens"}</Roll>
                 <ArrowUpRight size={16} />
               </Link>

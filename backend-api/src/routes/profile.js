@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const router = express.Router();
 const auth = require('../middleware/auth');
 const upload = require('../config/upload');
@@ -159,12 +161,29 @@ router.post('/resume', [auth, upload.single('resume')], async (req, res, next) =
       throw new Error('Please upload a resume file (PDF or DOCX)');
     }
 
-    // 1. Create the SourceDocument
+    const oldResumes = await SourceDocument.find({
+      user: req.user._id,
+      documentType: 'RESUME'
+    }).select('_id fileUrl').lean();
+
+    const uploadsRoot = path.resolve(__dirname, '../../uploads');
+    for (const oldDoc of oldResumes) {
+      if (oldDoc.fileUrl) {
+        const resolvedOld = path.resolve(oldDoc.fileUrl);
+        if (resolvedOld.startsWith(uploadsRoot) && fs.existsSync(resolvedOld)) {
+          try {
+            fs.unlinkSync(resolvedOld);
+          } catch {}
+        }
+      }
+      await SourceDocument.findOneAndDelete({ _id: oldDoc._id, user: req.user._id });
+    }
+
     const document = await SourceDocument.create({
       user: req.user._id,
       fileName: req.file.originalname,
       fileType: req.file.mimetype,
-      fileUrl: req.file.path, // Locally, this is the temp file path. In prod, it would be an S3 URL.
+      fileUrl: req.file.path,
       documentType: 'RESUME',
       processingStatus: 'PENDING'
     });
@@ -208,6 +227,15 @@ router.post('/resume/:docId/reprocess', auth, async (req, res, next) => {
     });
     if (!document) {
       return res.status(404).json({ success: false, error: 'Resume document not found' });
+    }
+
+    const uploadsRoot = path.resolve(__dirname, '../../uploads');
+    const resolvedFile = document.fileUrl ? path.resolve(document.fileUrl) : '';
+    if (!resolvedFile || !resolvedFile.startsWith(uploadsRoot) || !fs.existsSync(resolvedFile)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Raw resume file was cleaned up after extraction. Please upload your resume again.'
+      });
     }
 
     await SourceDocument.findByIdAndUpdate(document._id, {

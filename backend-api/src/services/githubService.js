@@ -610,9 +610,9 @@ async function fetchRepoMetadataDetails(repo, ghUser, token) {
     analyzedAt: new Date()
   };
 
-  if (!rawRepo.fork && (!latestRateLimit.remaining || latestRateLimit.remaining > 8)) {
+  if (!repo.fork && (!latestRateLimit.remaining || latestRateLimit.remaining > 8)) {
     try {
-      const branch = encodeURIComponent(rawRepo.default_branch || 'main');
+      const branch = encodeURIComponent(repo.default_branch || 'main');
       const treeRes = await githubRequest(`/repos/${fullName}/git/trees/${branch}?recursive=1`, token);
       latestRateLimit = treeRes.rateLimit;
       const entries = Array.isArray(treeRes.data?.tree) ? treeRes.data.tree : [];

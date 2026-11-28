@@ -343,6 +343,13 @@ export default function Layout() {
           } catch {
           }
         }}
+        onDeleted={() => {
+          setAccountModalOpen(false);
+          clearWorkspaceCache();
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          navigate('/login', { replace: true });
+        }}
         onClose={() => setAccountModalOpen(false)}
       />
 

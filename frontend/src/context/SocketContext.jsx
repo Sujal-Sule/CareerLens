@@ -32,7 +32,12 @@ export const SocketProvider = ({ children }) => {
     const id = toast.id || `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const newToast = { ...toast, id, createdAt: Date.now() };
 
-    setToasts((prev) => [newToast, ...prev.slice(0, 4)]);
+    setToasts((prev) => {
+      const filtered = prev.filter(
+        (t) => t.id !== id && !(t.title === newToast.title && t.message === newToast.message && t.type === newToast.type)
+      );
+      return [newToast, ...filtered].slice(0, 5);
+    });
 
     if (!toast.persistent) {
       setTimeout(() => {
@@ -212,6 +217,7 @@ export const SocketProvider = ({ children }) => {
       if (data?.notification) {
         setNotifications((prev) => [data.notification, ...prev.filter((n) => n._id !== data.notification._id)]);
         addToast({
+          id: data.notification._id,
           type: data.notification.type || 'INFO',
           category: data.notification.category,
           title: data.notification.title,
