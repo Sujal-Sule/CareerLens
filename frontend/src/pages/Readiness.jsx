@@ -493,8 +493,12 @@ const Readiness = () => {
       loadOverview();
     };
     window.addEventListener('careerlens:readiness_updated', handleReadinessUpdate);
+    window.addEventListener('careerlens:assessment_completed', handleReadinessUpdate);
+    window.addEventListener('careerlens:interview_completed', handleReadinessUpdate);
     return () => {
       window.removeEventListener('careerlens:readiness_updated', handleReadinessUpdate);
+      window.removeEventListener('careerlens:assessment_completed', handleReadinessUpdate);
+      window.removeEventListener('careerlens:interview_completed', handleReadinessUpdate);
     };
   }, [loadOverview]);
 
@@ -1018,13 +1022,22 @@ const Readiness = () => {
 
                             <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                               {step.skillName && step.status !== 'COMPLETED' && (
-                                <Link
-                                  to={`/assessments?targetType=${encodeURIComponent(readiness.activeTargetType || 'ROLE')}&targetKey=${encodeURIComponent(readiness.activeTargetKey || '')}&skill=${encodeURIComponent(step.skillName)}`}
-                                  className="cl-btn cl-btn-secondary"
-                                  style={{ padding: '3px 8px', fontSize: '0.7rem', textDecoration: 'none' }}
-                                >
-                                  Assess
-                                </Link>
+                                <>
+                                  <Link
+                                    to={`/assessments?targetType=${encodeURIComponent(readiness.activeTargetType || 'ROLE')}&targetKey=${encodeURIComponent(readiness.activeTargetKey || '')}&skill=${encodeURIComponent(step.skillName)}`}
+                                    className="cl-btn cl-btn-secondary"
+                                    style={{ padding: '3px 8px', fontSize: '0.7rem', textDecoration: 'none' }}
+                                  >
+                                    Assess
+                                  </Link>
+                                  <Link
+                                    to={`/interviews?targetType=${encodeURIComponent(readiness.activeTargetType || 'ROLE')}&targetKey=${encodeURIComponent(readiness.activeTargetKey || '')}`}
+                                    className="cl-btn cl-btn-secondary"
+                                    style={{ padding: '3px 8px', fontSize: '0.7rem', textDecoration: 'none' }}
+                                  >
+                                    Interview
+                                  </Link>
+                                </>
                               )}
                               {STEP_STATUS_OPTIONS.map((opt) => {
                                 const active = step.status === opt.value;

@@ -90,6 +90,12 @@ const Assessments = () => {
   }, [loadWorkspace]);
 
   useEffect(() => {
+    const onLiveUpdate = () => loadWorkspace();
+    window.addEventListener('careerlens:assessment_completed', onLiveUpdate);
+    return () => window.removeEventListener('careerlens:assessment_completed', onLiveUpdate);
+  }, [loadWorkspace]);
+
+  useEffect(() => {
     if (!sessionParam) return;
     handleOpenSession(sessionParam);
   }, [sessionParam]);

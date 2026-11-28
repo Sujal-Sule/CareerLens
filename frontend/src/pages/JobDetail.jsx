@@ -501,6 +501,13 @@ const JobDetail = () => {
           >
             <Compass size={13} aria-hidden="true" /> Readiness
           </Link>
+          <Link
+            to={`/interviews?targetType=OPPORTUNITY&targetKey=${opp._id}`}
+            className="cl-btn cl-btn-sm cl-btn-secondary"
+            style={{ textDecoration: 'none' }}
+          >
+            Practice Interview
+          </Link>
           <button
             type="button"
             onClick={() => setShowFixEditor((prev) => !prev)}

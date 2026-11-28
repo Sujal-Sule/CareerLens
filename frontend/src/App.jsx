@@ -55,6 +55,7 @@ function App() {
           <Route path="/jobs/:id" element={<JobDetail />} />
           <Route path="/readiness" element={<Readiness />} />
           <Route path="/assessments" element={<Assessments />} />
+          <Route path="/interviews" element={<Interviews />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="*" element={<div style={{padding: '24px'}}>Page not found</div>} />
         </Route>

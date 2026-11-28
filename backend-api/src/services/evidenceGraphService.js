@@ -106,7 +106,7 @@ function computeSkillMetrics(evidenceDocs) {
 
   const usableScores = { CLAIMED: [], OBSERVED: [], DEMONSTRATED: [] };
   const conflictNotes = [];
-  const methodPriority = ['INTERVIEW_EVAL', 'ASSESSMENT_RUBRIC', 'GITHUB_ACTIVITY', 'PROJECT_ARTIFACT', 'USER_VERIFIED', 'DOCUMENT_PARSE', 'SELF_ATTESTED', 'NONE'];
+  const methodPriority = ['ASSESSMENT_RUBRIC', 'INTERVIEW_EVAL', 'GITHUB_ACTIVITY', 'PROJECT_ARTIFACT', 'USER_VERIFIED', 'DOCUMENT_PARSE', 'SELF_ATTESTED', 'NONE'];
   let bestMethodIdx = methodPriority.length - 1;
 
   for (const ev of nonArchived) {

@@ -92,6 +92,12 @@ const Interviews = () => {
     loadWorkspace();
   }, [loadWorkspace]);
 
+  useEffect(() => {
+    const onLiveUpdate = () => loadWorkspace();
+    window.addEventListener('careerlens:interview_completed', onLiveUpdate);
+    return () => window.removeEventListener('careerlens:interview_completed', onLiveUpdate);
+  }, [loadWorkspace]);
+
   const handleOpenSession = useCallback(async (sessionId) => {
     setError('');
     setAnswerText('');
