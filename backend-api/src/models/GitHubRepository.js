@@ -140,6 +140,23 @@ const githubRepositorySchema = new mongoose.Schema({
   lastSyncedAt: {
     type: Date,
     default: Date.now
+  },
+  deepAnalysis: {
+    treeEntriesCount: { type: Number, default: 0 },
+    hasTests: { type: Boolean, default: false },
+    testFilesCount: { type: Number, default: 0 },
+    hasCiCd: { type: Boolean, default: false },
+    ciFiles: { type: [String], default: [] },
+    hasContainerization: { type: Boolean, default: false },
+    architecturalPatterns: { type: [String], default: [] },
+    recentCommits30d: { type: Number, default: 0 },
+    activeWeeks: { type: Number, default: 0 },
+    commitConsistency: {
+      type: String,
+      enum: ['HIGH', 'MODERATE', 'LOW'],
+      default: 'LOW'
+    },
+    analyzedAt: { type: Date }
   }
 }, { timestamps: true });
 

@@ -725,6 +725,22 @@ const GitHubConnectorPanel = ({
                           </span>
                         )}
                         {renderContributionBadge(repo)}
+                        {repo.deepAnalysis?.hasTests && (
+                          <span className="cl-badge cl-badge-success" title={`${repo.deepAnalysis.testFilesCount} test file(s) detected`}>
+                            Tests ({repo.deepAnalysis.testFilesCount})
+                          </span>
+                        )}
+                        {repo.deepAnalysis?.hasCiCd && (
+                          <span className="cl-badge cl-badge-neutral">CI/CD</span>
+                        )}
+                        {repo.deepAnalysis?.hasContainerization && (
+                          <span className="cl-badge cl-badge-neutral">Docker</span>
+                        )}
+                        {repo.deepAnalysis?.architecturalPatterns?.slice(0, 2).map((pat) => (
+                          <span key={pat} className="cl-badge cl-badge-neutral" style={{ fontSize: '0.68rem' }}>
+                            {pat}
+                          </span>
+                        ))}
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.76rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>

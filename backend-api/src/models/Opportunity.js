@@ -165,8 +165,13 @@ const opportunitySchema = new mongoose.Schema({
   },
   source: {
     type: String,
-    enum: ['MANUAL_PASTE', 'FILE_IMPORT', 'HYBRID_IMPORT', 'CHROME_EXTENSION', 'EMAIL_INGESTION', 'MANUAL_ENTRY'],
+    enum: ['MANUAL_PASTE', 'FILE_IMPORT', 'HYBRID_IMPORT', 'CHROME_EXTENSION', 'EMAIL_INGESTION', 'JOB_DISCOVERY', 'MANUAL_ENTRY'],
     default: 'MANUAL_PASTE'
+  },
+  discoveryMeta: {
+    provider: { type: String, default: '' },
+    externalId: { type: String, default: '' },
+    discoveredAt: { type: Date }
   },
   emailMetadata: {
     channel: {

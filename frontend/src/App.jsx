@@ -9,6 +9,7 @@ import Profile from './pages/Profile';
 import Readiness from './pages/Readiness';
 import Assessments from './pages/Assessments';
 import Interviews from './pages/Interviews';
+import Intelligence from './pages/Intelligence';
 import { SocketProvider } from './context/SocketContext';
 
 const LandingPage = lazy(() => import('./landing/LandingPage'));
@@ -56,6 +57,7 @@ function App() {
           <Route path="/readiness" element={<Readiness />} />
           <Route path="/assessments" element={<Assessments />} />
           <Route path="/interviews" element={<Interviews />} />
+          <Route path="/intelligence" element={<Intelligence />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="*" element={<div style={{padding: '24px'}}>Page not found</div>} />
         </Route>

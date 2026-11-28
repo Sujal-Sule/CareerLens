@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, Briefcase, ChevronsLeft, ClipboardCheck, Compass, Home, Layers, LogOut, MessageSquare, User, UserCircle2 } from 'lucide-react';
+import { BarChart3, Bell, Briefcase, ChevronsLeft, ClipboardCheck, Compass, Home, Layers, LogOut, MessageSquare, User, UserCircle2 } from 'lucide-react';
 import { clearWorkspaceCache, getWorkspaceCache, setWorkspaceCache } from '../utils/workspaceCache';
 import { API_BASE } from '../utils/opportunityHelpers';
 import { getAccountInitials } from '../utils/accountHelpers';
@@ -59,6 +59,7 @@ export default function Layout() {
     pathname.startsWith('/readiness') ||
     pathname.startsWith('/assessments') ||
     pathname.startsWith('/interviews') ||
+    pathname.startsWith('/intelligence') ||
     pathname.startsWith('/profile');
 
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
@@ -227,6 +228,15 @@ export default function Layout() {
             >
               <MessageSquare size={18} strokeWidth={1.9} className="sidebar-nav-svg" aria-hidden="true" />
               <span className="sidebar-label">AI Interview</span>
+            </NavLink>
+            <NavLink
+              to="/intelligence"
+              className={({ isActive }) => `sidebar-icon ${isActive ? 'active' : ''}`}
+              aria-label="Job Discovery & Analytics"
+              title={sidebarExpanded ? undefined : 'Discovery & Analytics'}
+            >
+              <BarChart3 size={18} strokeWidth={1.9} className="sidebar-nav-svg" aria-hidden="true" />
+              <span className="sidebar-label">Discovery</span>
             </NavLink>
             <NavLink
               to="/profile"

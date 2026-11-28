@@ -596,6 +596,69 @@ async function fetchRepoMetadataDetails(repo, ghUser, token) {
     latestRateLimit = commitOutcome.rateLimit;
   }
 
+  let deepAnalysis = {
+    treeEntriesCount: 0,
+    hasTests: false,
+    testFilesCount: 0,
+    hasCiCd: false,
+    ciFiles: [],
+    hasContainerization: false,
+    architecturalPatterns: [],
+    recentCommits30d: 0,
+    activeWeeks: 0,
+    commitConsistency: 'LOW',
+    analyzedAt: new Date()
+  };
+
+  if (!rawRepo.fork && (!latestRateLimit.remaining || latestRateLimit.remaining > 8)) {
+    try {
+      const branch = encodeURIComponent(rawRepo.default_branch || 'main');
+      const treeRes = await githubRequest(`/repos/${fullName}/git/trees/${branch}?recursive=1`, token);
+      latestRateLimit = treeRes.rateLimit;
+      const entries = Array.isArray(treeRes.data?.tree) ? treeRes.data.tree : [];
+      const paths = entries.map((e) => String(e.path || ''));
+
+      const testFiles = paths.filter((p) =>
+        /(^|\/)(__tests__|tests?|spec)\//i.test(p) ||
+        /\.(test|spec)\.(js|jsx|ts|tsx|py|java|go)$/i.test(p) ||
+        /pytest\.ini|jest\.config|vitest\.config/i.test(p)
+      );
+      const ciFiles = paths.filter((p) => /^\.github\/workflows\/.+\.ya?ml$/i.test(p));
+      const hasDocker = paths.some((p) => /(^|\/)(Dockerfile|docker-compose\.ya?ml)$/i.test(p));
+      const hasBackendPattern = paths.some((p) => /(^|\/)(routes|controllers|services|models|api)\//i.test(p));
+      const hasFrontendPattern = paths.some((p) => /(^|\/)(components|pages|hooks|src\/app)\//i.test(p));
+
+      const patterns = [];
+      if (hasFrontendPattern && hasBackendPattern) patterns.push('Full-Stack Separation');
+      else if (hasBackendPattern) patterns.push('Service / Route Architecture');
+      else if (hasFrontendPattern) patterns.push('Component UI Architecture');
+      if (testFiles.length > 0) patterns.push('Automated Test Suite');
+      if (ciFiles.length > 0) patterns.push('CI/CD Pipeline');
+      if (hasDocker) patterns.push('Containerized Setup');
+
+      const recent30d = commitOutcome.lastAuthoredCommitAt &&
+        (Date.now() - new Date(commitOutcome.lastAuthoredCommitAt).getTime() <= 30 * 86400000)
+        ? Math.min(commitOutcome.authoredCommitCount || 0, 12)
+        : 0;
+      const commitsTotal = commitOutcome.authoredCommitCount || 0;
+      const consistency = commitsTotal >= 12 ? 'HIGH' : commitsTotal >= 4 ? 'MODERATE' : 'LOW';
+
+      deepAnalysis = {
+        treeEntriesCount: entries.length,
+        hasTests: testFiles.length > 0,
+        testFilesCount: testFiles.length,
+        hasCiCd: ciFiles.length > 0,
+        ciFiles: ciFiles.slice(0, 5),
+        hasContainerization: hasDocker,
+        architecturalPatterns: patterns,
+        recentCommits30d: recent30d,
+        activeWeeks: Math.max(1, Math.min(24, Math.ceil(commitsTotal / 3))),
+        commitConsistency: consistency,
+        analyzedAt: new Date()
+      };
+    } catch {}
+  }
+
   return {
     languages,
     readmeExcerpt,
@@ -603,6 +666,7 @@ async function fetchRepoMetadataDetails(repo, ghUser, token) {
     dependencies: [...dependencies],
     authoredCommitCount: commitOutcome.authoredCommitCount || 0,
     lastAuthoredCommitAt: commitOutcome.lastAuthoredCommitAt || null,
+    deepAnalysis,
     rateLimited,
     rateLimit: latestRateLimit
   };
@@ -709,6 +773,9 @@ function buildGitHubEvidenceItemsForRepo(repoDoc) {
       .forEach(([lang]) => pushSkill(lang));
 
     (repoDoc.dependencies || []).slice(0, 5).forEach((dep) => pushSkill(dep));
+    if (repoDoc.deepAnalysis?.hasContainerization) pushSkill('Docker');
+    if (repoDoc.deepAnalysis?.hasCiCd) pushSkill('CI/CD');
+    if (repoDoc.deepAnalysis?.hasTests) pushSkill('Software Testing');
   } else if (!isFork && !repoDoc.isTemplate && repoDoc.primaryLanguage) {
     pushSkill(repoDoc.primaryLanguage);
   }
@@ -969,6 +1036,7 @@ async function syncUserGitHubRepositories(userId, options = {}) {
           pushedAt: rawRepo.pushed_at ? new Date(rawRepo.pushed_at) : null,
           repoCreatedAt: rawRepo.created_at ? new Date(rawRepo.created_at) : null,
           repoUpdatedAt: rawRepo.updated_at ? new Date(rawRepo.updated_at) : null,
+          deepAnalysis: details.deepAnalysis || undefined,
           lastSyncedAt: new Date()
         },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }

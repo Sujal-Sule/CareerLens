@@ -36,6 +36,7 @@ export const SOURCE_LABELS = {
   HYBRID_IMPORT: 'Text + Document',
   CHROME_EXTENSION: 'Chrome Extension',
   EMAIL_INGESTION: 'Email Connector',
+  JOB_DISCOVERY: 'Job Discovery',
   MANUAL_ENTRY: 'Manual Entry'
 };
 

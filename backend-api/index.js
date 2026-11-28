@@ -19,6 +19,7 @@ const notificationRoutes = require('./src/routes/notifications');
 const emailRoutes = require('./src/routes/email');
 const assessmentRoutes = require('./src/routes/assessments');
 const interviewRoutes = require('./src/routes/interviews');
+const intelligenceRoutes = require('./src/routes/intelligence');
 const auth = require('./src/middleware/auth');
 const http = require('http');
 const { initSocketServer } = require('./src/services/socketService');
@@ -57,6 +58,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/email', emailRoutes);
 app.use('/api/assessments', assessmentRoutes);
 app.use('/api/interviews', interviewRoutes);
+app.use('/api/intelligence', intelligenceRoutes);
 
 app.get('/health', (req, res) => {
   res.json({ 
