@@ -15,11 +15,13 @@ const EVENTS = {
   OPPORTUNITY_ADDED: 'opportunity.added',
   MATCH_RECALCULATION_REQUESTED: 'match.recalculation_requested',
   
-  // Readiness
+  // Readiness & Practice
   ASSESSMENT_COMPLETED: 'assessment.completed',
+  INTERVIEW_COMPLETED: 'interview.completed',
   READINESS_UPDATED: 'readiness.updated',
   
-  // Applications
+  // Email & Applications
+  EMAIL_INGESTED: 'email.ingested',
   APPLICATION_STATUS_CHANGED: 'application.status_changed'
 };
 

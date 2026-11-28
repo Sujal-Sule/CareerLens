@@ -1,10 +1,11 @@
 # CareerLens — Chrome Extension (`chrome-extension/`)
 
-Manifest V3 browser extension for detecting job postings on live career sites, extracting structured role details, running immediate compatibility analysis against your CareerLens profile, and capturing application status updates.
+Manifest V3 browser extension for detecting job postings on live career sites, capturing placement emails from Gmail Web & Outlook Web, extracting structured role details, running immediate compatibility analysis against your CareerLens profile, and prompting assisted application status updates.
 
-## Supported Job Sites
+## Supported Job Sites & Webmail
 
-- **Built-in Adapters (14 platforms):** LinkedIn, Indeed, Greenhouse, Lever, Workday (`workday.com` / `myworkdayjobs.com`), SmartRecruiters, Ashby, Glassdoor, ZipRecruiter, Y Combinator (`workatastartup.com`), Wellfound, Internshala, Unstop, and Naukri.
+- **Built-in Job Adapters (14 platforms):** LinkedIn, Indeed, Greenhouse, Lever, Workday (`workday.com` / `myworkdayjobs.com`), SmartRecruiters, Ashby, Glassdoor, ZipRecruiter, Y Combinator (`workatastartup.com`), Wellfound, Internshala, Unstop, and Naukri.
+- **Webmail Capture:** Gmail (`mail.google.com`) and Outlook Web (`outlook.live.com`, `outlook.office.com`, `outlook.office365.com`) message ingestion into the Email Pipeline (`/api/email/ingest/extension`).
 - **Universal Fallbacks:**
   - **Extract Page** button inside the popup for unsupported career pages.
   - **Right-click Context Menu (`Analyze selected text in CareerLens`)** for highlighted JD snippets anywhere on the web.

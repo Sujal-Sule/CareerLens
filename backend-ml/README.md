@@ -8,6 +8,8 @@ Python / FastAPI microservice responsible for document parsing, OCR, resume & jo
 - **Resume Extraction (`/extract/resume`)**: Identifies headline, target roles, normalized skills, experience, education, and project records.
 - **JD Understanding (`/extract/job-description`)**: Validates job content, extracts title, employer, location, deadline, technical/nontechnical skills, responsibilities, and source-linked requirements (`REQUIRED` vs `NICE_TO_HAVE` with supporting quotes).
 - **Skill Catalog & Semantic Matching (`/skills/*`, `/match/semantic`)**: Normalizes skill aliases using `skill_catalog.py` (1,000+ lines of canonical skills, categories, and relationships) and evaluates semantic/transferable skill matches against the student evidence graph.
+- **Adaptive Assessments (`/assessments/next-question`, `/assessments/evaluate-answer`)**: Selects dynamic-difficulty MCQ, short explanation, and code-tracing questions (`assessment_engine.py`) and evaluates responses against structured rubrics.
+- **AI Interview Engine (`/interviews/next-turn`, `/interviews/evaluate-answer`)**: Drives role-, project-, and gap-aware turn generation and answer scoring (`interview_engine.py`) for written interviews and rubric support alongside Gemini Live spoken sessions.
 
 ---
 
@@ -51,14 +53,22 @@ Python / FastAPI microservice responsible for document parsing, OCR, resume & jo
    - Health check: `curl http://localhost:8000/health`
    - Interactive OpenAPI UI: **[http://localhost:8000/docs](http://localhost:8000/docs)**
 
+5. **Run extraction & matching benchmark (Part 6 & Part 8):**
+   ```bash
+   python eval_benchmark.py
+   ```
+
 ---
 
 ## Key Files
 
 ```text
 backend-ml/
-├── main.py            # FastAPI application & extraction/matching endpoints
-├── skill_catalog.py   # Canonical skill taxonomy, aliases & semantic evaluator
-├── requirements.txt   # Python dependencies
-└── temp/              # Temporary storage for multipart uploads
+├── main.py                # FastAPI application & extraction/matching/practice endpoints
+├── skill_catalog.py       # Canonical skill taxonomy, aliases & semantic evaluator
+├── assessment_engine.py   # Adaptive question selector & rubric response evaluator
+├── interview_engine.py    # Contextual AI interview turn generator & scorer
+├── eval_benchmark.py      # Representative skill extraction, JD validation & match evaluation suite
+├── requirements.txt       # Python dependencies
+└── temp/                  # Temporary storage for multipart uploads
 ```

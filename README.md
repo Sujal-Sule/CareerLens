@@ -51,12 +51,13 @@ flowchart LR
     end
 
     subgraph Storage["Persistence & External"]
-        DB[("MongoDB\n15 Collections")]
+        DB[("MongoDB\n19 Collections")]
         GH["GitHub OAuth &\nWebhooks"]
+        LIVE["Gemini Live API\n(Spoken AI Interviews)"]
     end
 
     WEB <-->|REST + JWT| API
-    WEB <-->|Live Events| WS
+    WEB <-->|Live Events + Voice WS| WS
     EXT -->|Capture & Status Sync| API
     API -->|Enqueue Jobs| QUEUE
     API <--> DB
@@ -65,6 +66,7 @@ flowchart LR
     ML --> CAT
     QUEUE -->|Emit Updates| WS
     API <-->|OAuth + Repo Sync| GH
+    API <-->|Audio / Transcript Relay| LIVE
 ```
 
 ### How an Opportunity Flows End-to-End
@@ -145,8 +147,16 @@ sequenceDiagram
 </details>
 
 ### 7. Real-Time Updates & Notifications
-- **Socket.IO Live Sync**: Authenticated user rooms (`user:<id>`) receive instant events when background resume parsing, GitHub syncs, JD extraction, or match recalculations finish.
+- **Socket.IO Live Sync**: Authenticated user rooms (`user:<id>`) receive instant events when background resume parsing, GitHub syncs, JD extraction, assessment/interview completion, or match recalculations finish.
 - **Notification Center & Live Toast**: Filterable notification drawer (`All`, `Unread`, `Matches`, `Runs`, `Readiness`) with unread counts, reconnect state sync (`/api/notifications/sync-state`), and floating live progress cards.
+
+### 8. Email Ingestion, Adaptive Assessments, Spoken AI Interviews & Market Intelligence
+- **Email & Webmail Connectors (`/api/email`)**: Gmail OAuth2 sync, Outlook connector, dedicated forwarding address ingestion, and Gmail/Outlook Chrome Extension capture.
+- **Adaptive Diagnostic Assessments (`/assessments`)**: Dynamic difficulty progression, multi-choice / short-explanation / code-trace prompts targeting weak or unverified skills, feeding verified evidence back into the skill graph.
+- **Spoken & Written AI Mock Interviews (`/interviews`)**:
+  - **Gemini Live API Voice Interviews (`/ws/interview-live`)**: Real-time bidirectional PCM audio streaming with Google native voices (`gemini-3.8-live` / `gemini-3.1-flash-live-preview` / `gemini-2.5-flash-native-audio-preview`), multilingual support (**English**, **Hindi**, and **Hinglish**), natural barge-in handling, and explicit **hold-to-finish / manual turn control** so learners aren't interrupted mid-thought.
+  - **Written AI Mock Interviews**: Multi-turn context-aware technical & behavioral questioning tied to your target role, projects, evidence, and skill gaps.
+- **Job Discovery, Deeper GitHub Context & Analytics (`/intelligence`)**: Curated opportunity recommendations with transparent source/location preference scoring, market skill demand breakdowns, repository structure/test/contribution metrics, and readiness/funnel trend charts.
 
 ---
 
@@ -216,22 +226,26 @@ Open **[http://localhost:5173](http://localhost:5173)** in your browser.
 ## 🗄 Data Models & API Reference
 
 <details>
-<summary><strong>MongoDB Collections (15 Mongoose Models in <code>backend-api/src/models/</code>)</strong></summary>
+<summary><strong>MongoDB Collections (19 Mongoose Models in <code>backend-api/src/models/</code>)</strong></summary>
 
 | Model | Purpose |
 | --- | --- |
-| `User` | Account credentials, roles, authentication metadata |
+| `User` | Account credentials, Google OAuth links, Email OTP verification state, roles |
 | `StudentProfile` | Headline, education, experience, target roles, interests, raw resume summary |
 | `Skill` | Canonical & normalized skills tracked per student |
-| `Evidence` | Provenance-linked proof items (`RESUME`, `PROJECT`, `GITHUB`, `MANUAL`) with confidence & dates |
+| `Evidence` | Provenance-linked proof items (`RESUME`, `PROJECT`, `GITHUB`, `ASSESSMENT`, `INTERVIEW`, `MANUAL`) |
 | `Project` | Student projects with tech stacks, URLs, and descriptions |
-| `ConnectorAccount` | OAuth tokens & sync metadata (GitHub connection state) |
-| `GitHubRepository` | Synced repository metadata, languages, README signals, dependency manifests, commits |
-| `Opportunity` | Captured JDs, extracted requirements, pipeline stage, dates, checklist, notes, status audit trail |
+| `ConnectorAccount` | OAuth tokens & sync metadata (GitHub, Gmail, Outlook, Email Forwarding) |
+| `GitHubRepository` | Synced repository metadata, languages, README signals, manifests, tests, commits |
+| `Opportunity` | Captured JDs, extracted requirements, pipeline stage, dates, checklist, notes, audit trail |
 | `SourceDocument` | Uploaded files (resumes, PDFs, DOCX, images) and extracted text artifacts |
-| `MatchResult` | Explainable compatibility score, strengths, weak areas, semantic transfers, gaps, user overrides |
+| `EmailIngestionRecord` | Parsed recruitment emails linked to created/matched opportunities & deduplication keys |
+| `MatchResult` | Explainable compatibility score, strengths, weak areas, semantic transfers, gaps, overrides |
 | `ReadinessResult` | Target-role / opportunity readiness breakdown and prioritized roadmap steps |
 | `ReadinessSnapshot` | Historical readiness scores over time |
+| `AssessmentSession` | Adaptive diagnostic questions, difficulty trajectory, responses & rubric evaluations |
+| `InterviewSession` | Spoken (Gemini Live) & written AI mock interview transcripts, turn evaluations & summary feedback |
+| `DiscoveredJob` | External discovery feed items matched against user roles, evidence & location preferences |
 | `Application` | Application tracking state synchronized with Opportunity lifecycle |
 | `ProcessingRun` | Durable job run log (`RESUME_EXTRACTION`, `JD_EXTRACTION`, `GITHUB_SYNC`, etc.) |
 | `Notification` | Persistent user notifications with read state, category, and deep action links |
@@ -239,17 +253,22 @@ Open **[http://localhost:5173](http://localhost:5173)** in your browser.
 </details>
 
 <details>
-<summary><strong>REST API Route Surface (<code>http://localhost:3000/api/*</code>)</strong></summary>
+<summary><strong>REST API & WebSocket Route Surface (<code>http://localhost:3000</code>)</strong></summary>
 
 | Prefix | Key Endpoints |
 | --- | --- |
-| `/api/auth` | `POST /register`, `POST /login`, `GET /me`, `PATCH /me` |
+| `/api/auth` | `POST /register`, `POST /verify-otp`, `POST /resend-otp`, `POST /login`, `GET /google`, `GET /google/callback`, `GET /me`, `PATCH /me`, `DELETE /me` |
 | `/api/profile` | `GET /`, `PUT /`, CRUD `/projects`, CRUD `/skills`, `POST /resume`, `POST /resume/:docId/reprocess` |
 | `/api/opportunities` | `GET /`, `POST /ingest`, `GET /:id/detail`, `PATCH /:id`, `DELETE /:id`, `PATCH /:id/status`, `PATCH /:id/application-details`, `POST /:id/match`, `PATCH /:id/match-override`, `PATCH /:id/requirements/:reqId`, `POST /:id/reprocess`, `POST /reprocess-failed`, `POST /recompute-stale` |
 | `/api/evidence` | `GET /graph`, `POST /sync`, `GET /skills/:skillId`, `POST /`, `PATCH /:id`, `DELETE /:id` |
 | `/api/skills` | `GET /catalog`, `POST /normalize` |
 | `/api/github` | `GET /status`, `GET /connect`, `GET /callback`, `POST /connect-token`, `GET /repositories`, `POST /sync`, `POST /webhooks/register`, `POST /webhook`, `POST /disconnect` |
+| `/api/email` | `GET /status`, `GET /gmail/connect`, `GET /gmail/callback`, `POST /gmail/sync`, `POST /forwarding/rotate`, `POST /ingest/webhook`, `POST /ingest/extension`, `POST /disconnect` |
 | `/api/readiness` | `GET /`, `POST /evaluate`, `PATCH /roadmap/:stepKey`, `GET /snapshots` |
+| `/api/assessments` | `GET /`, `POST /start`, `GET /:id`, `POST /:id/answer`, `POST /:id/complete` |
+| `/api/interviews` | `GET /`, `POST /start`, `GET /:id`, `POST /:id/turn`, `POST /:id/voice-complete`, `POST /:id/complete` |
+| `/ws/interview-live` | WebSocket relay for real-time spoken Gemini Live API sessions (audio chunks, transcripts, manual `activityStart`/`activityEnd`) |
+| `/api/intelligence` | `GET /discovery`, `POST /discovery/:id/save`, `GET /market-demand`, `GET /analytics` |
 | `/api/dashboard` | `GET /summary`, `GET /notifications`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all` |
 | `/api/notifications` | `GET /`, `GET /unread-count`, `GET /sync-state`, `PATCH /:id/read`, `PATCH /read-all`, `DELETE /:id`, `DELETE /clear-read` |
 
@@ -266,6 +285,10 @@ Open **[http://localhost:5173](http://localhost:5173)** in your browser.
 | `POST /extract/resume` | Parses PDF/DOCX/TXT resumes via text extraction & Tesseract OCR |
 | `POST /extract/job-description` | Extracts job entities, skills, responsibilities, requirements & quotes |
 | `POST /match/semantic` | Evaluates student skill graph against job requirements with semantic transfer logic |
+| `POST /assessments/next-question` | Selects next adaptive assessment item by target skills, difficulty & history |
+| `POST /assessments/evaluate-answer` | Grades MCQ / explanation / code-trace answers against rubric criteria |
+| `POST /interviews/next-turn` | Generates contextual AI interview prompts & adaptive follow-ups |
+| `POST /interviews/evaluate-answer` | Scores interview responses on clarity, depth, accuracy & examples |
 
 </details>
 
@@ -277,12 +300,13 @@ Based on [`CAREERLENS_PROJECT_PLAN.md`](./CAREERLENS_PROJECT_PLAN.md):
 
 | Scope | Parts | Status | Highlights |
 | --- | --- | :---: | --- |
-| **Foundation & Contracts** | Parts 1–3 | ✅ Implemented | Auth, MongoDB schemas, BullMQ queue, shared event contracts |
+| **Foundation & Contracts** | Parts 1–3 | ✅ Implemented | JWT/Google OAuth/OTP auth, 19 MongoDB schemas, BullMQ queue, shared event contracts |
 | **Profile, Ingestion & Skill Graph** | Parts 4–7 | ✅ Implemented | Resume/JD parsing + OCR, canonical skill catalog, D3 skill evidence graph |
 | **Matching, Inbox & Dashboard** | Parts 8–9 | ✅ Implemented | Explainable compatibility index, Job Inbox, tabbed Job Detail, dashboard |
 | **GitHub OAuth & Readiness** | Parts 10–11 | ✅ Implemented | GitHub OAuth/PAT sync, webhook route, readiness graph & prioritized roadmap |
-| **Extension, Live Sync & Tracking** | Parts 12–14 | ✅ Implemented | MV3 extension (14 adapters), Socket.IO notifications, 7-stage Kanban & audit trail |
-| **Email, Adaptive Tests, AI Interviews & Discovery** | Parts 15–18 | 🗓 Planned | Email connectors (Gmail/Outlook/Forwarding), adaptive assessments, AI interview practice, market analytics |
+| **Extension, Live Sync & Tracking** | Parts 12–14 | ✅ Implemented | MV3 extension (14 adapters + webmail), Socket.IO notifications, Kanban & audit trail |
+| **Email, Adaptive Tests, AI Interviews & Discovery** | Parts 15–18 | ✅ Implemented | Gmail/Outlook/Forwarding ingestion, adaptive assessments, Gemini Live spoken + written AI interviews, discovery & analytics |
+| **Integration, QA, Deployment & Academic Deliverables** | Part 19 | 🚧 Verification Complete | `verify-all.js` suite, ML extraction/matching benchmark (`eval_benchmark.py`) & frontend build verified; deployment & final college report next |
 
 ---
 
