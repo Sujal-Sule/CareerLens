@@ -10,3 +10,6 @@ __pycache__/
 venv/
 .venv/
 CAREERLENS_PROJECT_PLAN.md
+uploads/
+temp/
+*.zip
