@@ -18,6 +18,7 @@ const studentProfileSchema = new mongoose.Schema({
     degree: String,
     field: String,
     year: String,
+    score: String,
     startDate: Date,
     endDate: Date,
     current: Boolean

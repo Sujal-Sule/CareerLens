@@ -42,15 +42,14 @@ const sourceDocumentSchema = new mongoose.Schema({
 
 // Reprocessing and Invalidation rule:
 // If a source document (like a Resume) is deleted, we must remove all evidence derived from it
-sourceDocumentSchema.pre('findOneAndDelete', async function(next) {
+sourceDocumentSchema.pre('findOneAndDelete', async function() {
   const doc = await this.model.findOne(this.getQuery());
   if (doc) {
-    await mongoose.model('Evidence').deleteMany({ 
-      sourceReference: doc._id.toString(), 
-      sourceType: 'RESUME' 
+    await mongoose.model('Evidence').deleteMany({
+      sourceReference: doc._id.toString(),
+      sourceType: 'RESUME'
     });
   }
-  next();
 });
 
 module.exports = mongoose.model('SourceDocument', sourceDocumentSchema);

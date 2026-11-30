@@ -7,7 +7,8 @@ const eventBus = require('./eventBus');
 
 const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const GRAPH_API = 'https://graph.microsoft.com/v1.0/me';
-const DEFAULT_JOB_QUERY = 'job OR internship OR hiring OR placement OR career OR developer OR engineer OR interview OR opportunity';
+const DEFAULT_JOB_QUERY =
+  '("campus drive" OR "placement drive" OR "recruitment drive" OR "job alert" OR "jobs match" OR "hiring" OR "internship" OR "interview" OR "online assessment" OR "shortlisted" OR "job opening" OR "job description" OR "apply now" OR "CTC" OR "stipend" OR from:jobalerts-noreply@linkedin.com OR from:jobs-noreply@linkedin.com OR from:tpo OR from:placement) -("viewed your profile" OR "appeared in" OR "Read Updated Blog" OR "wants to connect" OR "accepted your invitation" OR "endorsed you" OR "work anniversary" OR "one-time password" OR "verification code")';
 
 function getOAuthUrls() {
   const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
@@ -530,6 +531,7 @@ async function syncProviderMessages(userId, provider, { messageIds = [], query =
         const res = await ingestEmailPayload({
           user,
           channel,
+          suppressSkipNotification: true,
           ...fullMsg
         });
         if (res.isDuplicate) summary.duplicates += 1;
@@ -559,12 +561,12 @@ async function syncProviderMessages(userId, provider, { messageIds = [], query =
     };
     await account.save();
 
-    if (summary.ingested > 0) {
+    if (summary.ingested > 0 || summary.skipped > 0) {
       await eventBus.notifyUser(userId, {
         type: 'PROCESSING_COMPLETE',
         category: 'PROCESSING',
         title: `${provider === 'GOOGLE' ? 'Gmail' : 'Outlook'} Sync Complete`,
-        message: `Scanned ${summary.scanned} messages: ${summary.ingested} new opportunity(s) queued, ${summary.duplicates} duplicates skipped.`,
+        message: `Scanned ${summary.scanned} messages: ${summary.ingested} new opportunity(s) queued, ${summary.duplicates} duplicates skipped, ${summary.skipped} non-placement emails filtered out.`,
         actionUrl: '/jobs',
         metadata: { provider, summary }
       });

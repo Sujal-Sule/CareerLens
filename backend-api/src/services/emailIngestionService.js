@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const axios = require('axios');
 const User = require('../models/User');
 const Opportunity = require('../models/Opportunity');
 const SourceDocument = require('../models/SourceDocument');
@@ -209,9 +210,31 @@ function parseEmlBuffer(buffer) {
 
 function cleanSubjectToTitle(subject = '') {
   return String(subject || '')
-    .replace(/^(?:\s*(?:fwd?|re|fw)\s*:\s*)+/gi, '')
+    .replace(/^(?:\s*(?:fwd?|re|fw|email\s+subject|job\s+alert)\s*:\s*)+/gi, '')
     .replace(/\[(?:placement|careers?|jobs?|hiring|urgent|campus)[^\]]*\]/gi, '')
+    .replace(/\s*\|\s*linkedin\s*$/i, '')
     .trim();
+}
+
+function parseTitleCompanyLocationFromSubject(subject = '') {
+  const cleaned = cleanSubjectToTitle(subject);
+  const atInMatch = cleaned.match(/^(.{2,90}?)\s+at\s+([A-Z0-9][A-Za-z0-9&.,'()\- ]{1,60}?)\s+in\s+([A-Za-z0-9,.\- ]{2,50})$/i);
+  if (atInMatch) {
+    return {
+      title: atInMatch[1].trim(),
+      company: atInMatch[2].trim(),
+      location: atInMatch[3].trim()
+    };
+  }
+  const atMatch = cleaned.match(/^(.{2,90}?)\s+at\s+([A-Z0-9][A-Za-z0-9&.,'()\- ]{1,60})$/i);
+  if (atMatch) {
+    return {
+      title: atMatch[1].trim(),
+      company: atMatch[2].trim(),
+      location: ''
+    };
+  }
+  return { title: cleaned, company: '', location: '' };
 }
 
 function extractSenderDomainCompany(sender = '') {
@@ -219,19 +242,166 @@ function extractSenderDomainCompany(sender = '') {
   if (!emailMatch) return '';
   const domain = emailMatch[1].toLowerCase();
   const freeProviders = new Set(['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com', 'protonmail.com', 'live.com']);
-  if (freeProviders.has(domain) || /\.(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/i.test(domain) || /tpo|placement/i.test(sender)) {
+  const aggregators = new Set(['linkedin.com', 'naukri.com', 'internshala.com', 'unstop.com', 'indeed.com', 'glassdoor.com']);
+  if (freeProviders.has(domain) || aggregators.has(domain) || /\.(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/i.test(domain) || /tpo|placement/i.test(sender)) {
     return '';
   }
   const root = domain.split('.')[0];
   return root.charAt(0).toUpperCase() + root.slice(1);
 }
 
+function extractJobUrlsFromEmail({ htmlBody = '', bodyText = '', sourceUrl = '' }) {
+  const rawSources = [String(sourceUrl || ''), String(htmlBody || ''), String(bodyText || '')].join('\n');
+  const rawUrls = rawSources.match(/https?:\/\/[^\s"'<>)\]]+/gi) || [];
+  const linkedinJobIds = [];
+  const seenLinkedin = new Set();
+  const portalUrls = [];
+  const seenPortal = new Set();
+
+  for (const raw of rawUrls) {
+    const cleaned = raw.replace(/&amp;/gi, '&').replace(/[.,;]+$/, '');
+    const liMatch = cleaned.match(/linkedin\.com\/(?:comm\/)?jobs\/view\/(\d+)/i);
+    if (liMatch) {
+      const id = liMatch[1];
+      if (!seenLinkedin.has(id)) {
+        seenLinkedin.add(id);
+        linkedinJobIds.push(id);
+      }
+      continue;
+    }
+    if (
+      /(?:internshala\.com\/internship\/detail\/|unstop\.com\/(?:jobs|internships)\/|boards\.greenhouse\.io\/|jobs\.lever\.co\/|myworkdayjobs\.com\/|indeed\.com\/viewjob|naukri\.com\/job-listings)/i.test(cleaned)
+      && !seenPortal.has(cleaned)
+    ) {
+      seenPortal.add(cleaned);
+      portalUrls.push(cleaned);
+    }
+  }
+
+  return {
+    linkedinUrls: linkedinJobIds.map((id) => ({
+      id,
+      canonicalUrl: `https://www.linkedin.com/jobs/view/${id}/`,
+      guestApiUrl: `https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${id}`
+    })),
+    portalUrls
+  };
+}
+
+function parseJsonLdJobPosting(html = '') {
+  const scripts = String(html || '').match(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
+  for (const tag of scripts) {
+    const inner = tag.replace(/^<script[^>]*>|<\/script>$/gi, '').trim();
+    try {
+      const parsed = JSON.parse(inner);
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of items) {
+        if (item && item['@type'] === 'JobPosting') {
+          const locObj = item.jobLocation?.address || (Array.isArray(item.jobLocation) ? item.jobLocation[0]?.address : null);
+          const locParts = locObj
+            ? [locObj.addressLocality, locObj.addressRegion, locObj.addressCountry].filter(Boolean)
+            : [];
+          return {
+            title: String(item.title || '').trim(),
+            company: String(item.hiringOrganization?.name || '').trim(),
+            location: locParts.join(', '),
+            description: stripHtmlToText(item.description || '')
+          };
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
+function extractTextBetweenClass(html = '', classRegex) {
+  const match = String(html || '').match(new RegExp(`<([a-z0-9]+)[^>]*class=["'][^"']*${classRegex}[^"']*["'][^>]*>([\\s\\S]*?)<\\/\\1>`, 'i'));
+  return match?.[2] ? stripHtmlToText(match[2]) : '';
+}
+
+async function fetchExternalJobPostingDetails({ htmlBody = '', bodyText = '', sourceUrl = '', subject = '' }) {
+  const { linkedinUrls, portalUrls } = extractJobUrlsFromEmail({ htmlBody, bodyText, sourceUrl });
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml',
+    'Accept-Language': 'en-US,en;q=0.9'
+  };
+
+  for (const li of linkedinUrls.slice(0, 2)) {
+    for (const targetUrl of [li.guestApiUrl, li.canonicalUrl]) {
+      try {
+        const res = await axios.get(targetUrl, {
+          headers,
+          timeout: 6500,
+          maxRedirects: 5,
+          validateStatus: (s) => s >= 200 && s < 500
+        });
+        if (res.status !== 200 || typeof res.data !== 'string') continue;
+        const html = res.data;
+        if (/authwall|security check|captcha|sign in to linkedin/i.test(html) && !/show-more-less-html__markup|description__text/i.test(html)) {
+          continue;
+        }
+        const jsonLd = parseJsonLdJobPosting(html);
+        if (jsonLd && jsonLd.description && jsonLd.description.length >= 80) {
+          return {
+            fetched: true,
+            url: li.canonicalUrl,
+            title: jsonLd.title,
+            company: jsonLd.company,
+            location: jsonLd.location,
+            description: jsonLd.description
+          };
+        }
+        const title =
+          extractTextBetweenClass(html, 'top-card-layout__title|topcard__title') ||
+          (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ? stripHtmlToText(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)[1]) : '');
+        const company = extractTextBetweenClass(html, 'topcard__org-name-link|top-card-layout__first-subline');
+        const location = extractTextBetweenClass(html, 'topcard__flavor--bullet');
+        const descMatch = html.match(/<div[^>]*class=["'][^"']*(?:show-more-less-html__markup|description__text)[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+        const description = descMatch?.[1] ? stripHtmlToText(descMatch[1]) : '';
+        if (description && description.length >= 80) {
+          return {
+            fetched: true,
+            url: li.canonicalUrl,
+            title: title || '',
+            company: company || '',
+            location: location || '',
+            description
+          };
+        }
+      } catch {}
+    }
+    return { fetched: false, url: li.canonicalUrl, title: '', company: '', location: '', description: '' };
+  }
+
+  for (const pUrl of portalUrls.slice(0, 1)) {
+    try {
+      const res = await axios.get(pUrl, {
+        headers,
+        timeout: 6500,
+        maxRedirects: 5,
+        validateStatus: (s) => s >= 200 && s < 500
+      });
+      if (res.status === 200 && typeof res.data === 'string') {
+        const jsonLd = parseJsonLdJobPosting(res.data);
+        if (jsonLd && jsonLd.description && jsonLd.description.length >= 80) {
+          return { fetched: true, url: pUrl, ...jsonLd };
+        }
+      }
+    } catch {}
+    return { fetched: false, url: pUrl, title: '', company: '', location: '', description: '' };
+  }
+
+  return { fetched: false, url: sourceUrl || '', title: '', company: '', location: '', description: '' };
+}
+
 function extractEmailEntitiesFromText(bodyText = '', subject = '', sender = '') {
   const body = String(bodyText || '');
+  const subjParsed = parseTitleCompanyLocationFromSubject(subject);
   const roleMatch = body.match(
     /(?:^|\n)\s*(?:[•▪▸◦*\-–—\u2022])*\s*(?:Job\s+Profile|Profile|Job\s+Role|Role|Position|Job\s+Title|Designation|Opening)\s*[:\-–]\s*([^\n]{2,120})/i
   );
-  const title = roleMatch?.[1] ? roleMatch[1].trim() : cleanSubjectToTitle(subject);
+  const title = roleMatch?.[1] ? roleMatch[1].trim() : subjParsed.title;
 
   let company = '';
   const companyLabel = body.match(
@@ -239,6 +409,9 @@ function extractEmailEntitiesFromText(bodyText = '', subject = '', sender = '') 
   );
   if (companyLabel?.[1]) {
     company = companyLabel[1].trim();
+  }
+  if (!company && subjParsed.company) {
+    company = subjParsed.company;
   }
   if (!company) {
     const aboutMatch = body.match(/(?:^|\n)\s*About\s+([A-Z][A-Za-z0-9&.,' \-]{1,50}?)\s*:/);
@@ -256,7 +429,7 @@ function extractEmailEntitiesFromText(bodyText = '', subject = '', sender = '') 
     const segs = subject
       .split('|')
       .map((s) => s.trim())
-      .filter((s) => s.length >= 2 && s.length <= 50 && !/registration|recruitment|drive|batch|branch|b\.tech|bba|mba|eligible|placement/i.test(s));
+      .filter((s) => s.length >= 2 && s.length <= 50 && !/registration|recruitment|drive|batch|branch|b\.tech|bba|mba|eligible|placement|linkedin/i.test(s));
     if (segs.length > 0) company = segs[0];
   }
   if (!company) company = extractSenderDomainCompany(sender);
@@ -264,30 +437,60 @@ function extractEmailEntitiesFromText(bodyText = '', subject = '', sender = '') 
   const locMatch = body.match(
     /(?:^|\n)\s*(?:[•▪▸◦*\-–—\u2022])*\s*(?:Job\s+Location|Work\s+Location|Office\s+Location|Location|Locations|Venue|Work\s*Mode|Mode\s+of\s+Work)\s*[:\-–]\s*([^\n]{2,110})/i
   );
-  const location = locMatch?.[1] ? locMatch[1].trim() : '';
+  const location = locMatch?.[1] ? locMatch[1].trim() : subjParsed.location;
 
   return { title, company, location };
 }
 
-function looksLikeJobOrPlacementEmail({ subject = '', bodyText = '', attachmentNames = [] }) {
-  const combined = `${subject}\n${bodyText}`.trim();
+function looksLikeJobOrPlacementEmail({ sender = '', subject = '', bodyText = '', htmlBody = '', attachmentNames = [] }) {
+  const cleanSubj = String(subject || '').trim();
+  const combined = `${cleanSubj}\n${bodyText}`.trim();
+  const senderLow = String(sender || '').toLowerCase();
+
+  const hardNoiseSubjectOrTop = /\b(people viewed your profile|who'?s viewing your profile|appeared in .* searches|wants to connect|accepted your invitation|sent you a message|commented on|liked your post|endorsed you|work anniversary|congratulate .* on|trending in your network|read updated blog|updated blog|career advice|resume tips|webinar|masterclass|workshop|course recommendation|upgrade to premium|one-time password|otp\b|verification code|password reset|payment receipt|invoice #|order confirmed|delivered today)\b/i;
+  if (hardNoiseSubjectOrTop.test(cleanSubj) || hardNoiseSubjectOrTop.test(String(bodyText || '').slice(0, 600))) {
+    return { valid: false, reason: 'Skipped social notification, blog newsletter, or transactional alert.' };
+  }
+
+  if (/^this email was intended for\b/i.test(cleanSubj)) {
+    return { valid: false, reason: 'Skipped LinkedIn social digest notification.' };
+  }
+
+  const isLinkedInSocialSender = /(invitations|messages-noreply|updates-noreply|notifications-noreply|newsletters-noreply)@linkedin\.com/i.test(senderLow);
+  const hasDirectJobUrl = /(?:linkedin\.com\/(?:comm\/)?jobs\/view\/\d+|internshala\.com\/internship\/detail\/|unstop\.com\/(?:jobs|internships)\/|boards\.greenhouse\.io\/|jobs\.lever\.co\/|myworkdayjobs\.com\/|indeed\.com\/viewjob|naukri\.com\/job-listings)/i.test(`${htmlBody}\n${bodyText}`);
+
+  if (isLinkedInSocialSender && !hasDirectJobUrl) {
+    return { valid: false, reason: 'Skipped non-job LinkedIn social/network email.' };
+  }
+
   if (attachmentNames.length > 0 && combined.length >= 10) {
     return { valid: true };
   }
-  if (combined.length < 40) {
-    return { valid: false, reason: 'Email content is too short and contains no supported JD attachments.' };
+  if (combined.length < 40 && !hasDirectJobUrl) {
+    return { valid: false, reason: 'Email content is too short and contains no supported JD attachments or job links.' };
   }
 
-  const noiseSignals = /\b(one-time password|otp\b|verification code|password reset|payment receipt|invoice #|order confirmed|delivered today|unsubscribe from this newsletter)\b/i;
-  const jobSignals = /\b(job|intern(ship)?|role|opening|position|hiring|apply|placement|campus|recruit(ment|er)?|developer|engineer|analyst|designer|architect|requirements?|responsibilit(y|ies)|qualifications?|ctc|stipend|package|salary|eligibility|resume|skills?|full[- ]?time|part[- ]?time|remote|hybrid|jd\b)\b/i;
+  if (hasDirectJobUrl) {
+    return { valid: true };
+  }
 
-  if (noiseSignals.test(combined) && !jobSignals.test(combined)) {
-    return { valid: false, reason: 'Email appears to be a transactional notification or newsletter rather than a job posting.' };
+  const strongPlacementOrJobSignals = /\b(campus\s+drive|placement\s+drive|recruitment\s+drive|tpo\b|training\s*(?:&|and)\s*placement|job\s+alert|jobs?\s+match|we\s+are\s+hiring|is\s+hiring|hiring\s+for|hiring\s+software|job\s+opening|job\s+description|job\s+profile|application\s+deadline|last\s+date\s+to\s+apply|shortlisted|interview\s+(?:invitation|scheduled|slot|round)|online\s+assessment|coding\s+assessment|offer\s+letter|summer\s+internship|ctc\b|stipend|eligibility\s+criteria|eligible\s+branches|apply\s+now|apply\s+by|jd\b)\b/i;
+  const mediumHiringSignals = /\b(hiring|internship|intern\b|placement|recruit(?:ment|er)?|requirements?|responsibilit(?:y|ies)|qualifications?|salary|package|role\s*:|position\s*:|opening\s*:)\b/i;
+
+  const isKnownJobAlertSender = /(jobalerts-noreply@linkedin\.com|jobs-noreply@linkedin\.com|careers@|talent@|recruiting@|hr@|tpo@|placement)/i.test(senderLow);
+
+  if (strongPlacementOrJobSignals.test(combined)) {
+    return { valid: true };
   }
-  if (!jobSignals.test(combined)) {
-    return { valid: false, reason: 'No job description, hiring, or placement signals detected in email content.' };
+  const medMatches = combined.match(new RegExp(mediumHiringSignals.source, 'gi')) || [];
+  if (isKnownJobAlertSender && medMatches.length >= 1) {
+    return { valid: true };
   }
-  return { valid: true };
+  if (medMatches.length >= 2) {
+    return { valid: true };
+  }
+
+  return { valid: false, reason: 'No placement, hiring, or job-posting signals detected in email.' };
 }
 
 function computeContentHash({ sender = '', subject = '', bodyText = '' }) {
@@ -412,11 +615,15 @@ async function ingestEmailPayload({
   sourceUrl = '',
   hintTitle = '',
   hintCompany = '',
-  hintLocation = ''
+  hintLocation = '',
+  suppressSkipNotification = false
 }) {
-  const normalizedBody = (bodyText && bodyText.trim())
+  const rawNormalizedBody = (bodyText && bodyText.trim())
     ? bodyText.trim()
     : (htmlBody ? stripHtmlToText(htmlBody) : '');
+  const normalizedBody = rawNormalizedBody
+    .replace(/This email was intended for[\s\S]*$/i, '')
+    .trim() || rawNormalizedBody;
 
   const cleanMsgId = String(messageId || '').replace(/[<>]/g, '').trim();
   const contentHash = computeContentHash({ sender, subject, bodyText: normalizedBody });
@@ -458,8 +665,10 @@ async function ingestEmailPayload({
   const parsedAttachmentNames = savedFiles.map((f) => f.fileName);
 
   const relevance = looksLikeJobOrPlacementEmail({
+    sender,
     subject,
     bodyText: normalizedBody,
+    htmlBody,
     attachmentNames: parsedAttachmentNames
   });
 
@@ -483,16 +692,18 @@ async function ingestEmailPayload({
       rawPreview: normalizedBody.slice(0, 280)
     });
 
-    await eventBus.notifyUser(user._id, {
-      type: 'PROCESSING_FAILED',
-      category: 'PROCESSING',
-      title: skipStatus === 'FAILED_ATTACHMENT'
-        ? 'Email Attachment Could Not Be Parsed'
-        : 'Email Skipped (Not a Job Posting)',
-      message: `${subject || 'Forwarded Email'}: ${relevance.reason}`,
-      actionUrl: '/profile?tab=Email',
-      metadata: { recordId: String(skipRecord._id), channel }
-    });
+    if (!suppressSkipNotification) {
+      await eventBus.notifyUser(user._id, {
+        type: 'PROCESSING_FAILED',
+        category: 'PROCESSING',
+        title: skipStatus === 'FAILED_ATTACHMENT'
+          ? 'Email Attachment Could Not Be Parsed'
+          : 'Email Skipped (Not a Job Posting)',
+        message: `${subject || 'Forwarded Email'}: ${relevance.reason}`,
+        actionUrl: '/profile?tab=Email',
+        metadata: { recordId: String(skipRecord._id), channel }
+      });
+    }
 
     return {
       success: false,
@@ -517,25 +728,31 @@ async function ingestEmailPayload({
   }
 
   const parsedEntities = extractEmailEntitiesFromText(normalizedBody, subject, sender);
-  const cleanedTitle = (hintTitle || '').trim() || parsedEntities.title;
-  const resolvedCompanyHint = (hintCompany || '').trim() || parsedEntities.company;
-  const resolvedLocationHint = (hintLocation || '').trim() || parsedEntities.location || null;
+  const externalJob = await fetchExternalJobPostingDetails({
+    htmlBody,
+    bodyText: normalizedBody,
+    sourceUrl,
+    subject
+  });
 
-  const contextHeader = [
-    sender ? `Email From: ${sender}` : '',
-    subject ? `Email Subject: ${subject}` : '',
-    parsedAttachmentNames.length > 0 ? `Attachments: ${parsedAttachmentNames.join(', ')}` : ''
-  ].filter(Boolean).join('\n');
+  const resolvedUrl = externalJob.url || sourceUrl || '';
+  const cleanedTitle = (hintTitle || '').trim() || externalJob.title || parsedEntities.title;
+  const resolvedCompanyHint = (hintCompany || '').trim() || externalJob.company || parsedEntities.company;
+  const resolvedLocationHint = (hintLocation || '').trim() || externalJob.location || parsedEntities.location || null;
 
-  const combinedText = [contextHeader, normalizedBody].filter(Boolean).join('\n\n');
+  const effectiveBody = externalJob.fetched && externalJob.description
+    ? `${cleanedTitle ? `Role: ${cleanedTitle}\n` : ''}${resolvedCompanyHint ? `Company: ${resolvedCompanyHint}\n` : ''}${resolvedLocationHint ? `Location: ${resolvedLocationHint}\n` : ''}\n${externalJob.description}`
+    : `${cleanedTitle ? `${cleanedTitle}\n` : ''}${resolvedCompanyHint ? `Company: ${resolvedCompanyHint}\n` : ''}${resolvedLocationHint ? `Location: ${resolvedLocationHint}\n` : ''}\n${normalizedBody}`;
+
+  const combinedText = effectiveBody.trim();
 
   const opportunity = await Opportunity.create({
     user: user._id,
     title: cleanedTitle || 'Analyzing Opportunity...',
     company: resolvedCompanyHint || 'Analyzing Company...',
     location: resolvedLocationHint,
-    url: sourceUrl || '',
-    sourceUrl: sourceUrl || '',
+    url: resolvedUrl,
+    sourceUrl: resolvedUrl,
     rawText: combinedText,
     source: 'EMAIL_INGESTION',
     emailMetadata: {
@@ -554,7 +771,9 @@ async function ingestEmailPayload({
       fromStatus: null,
       toStatus: 'SAVED',
       changedAt: new Date(),
-      note: `Ingested via ${channel === 'WEBMAIL_CAPTURE' ? 'Extension Webmail Capture' : 'Forward-to-CareerLens'} (${sender || 'unknown sender'})`,
+      note: externalJob.fetched
+        ? `Ingested via ${channel} & extracted full job posting from ${resolvedUrl}`
+        : `Ingested via ${channel === 'WEBMAIL_CAPTURE' ? 'Extension Webmail Capture' : channel} (${sender || 'unknown sender'})`,
       source: 'EMAIL'
     }],
     processingStatus: 'PENDING'
@@ -566,12 +785,12 @@ async function ingestEmailPayload({
     documentId: sourceDoc ? sourceDoc._id : null,
     filePath: primaryAttachment ? primaryAttachment.filePath : null,
     text: combinedText,
-    url: sourceUrl || '',
+    url: resolvedUrl,
     preserveMetadata: {
-      title: Boolean(hintTitle && hintTitle.trim()),
-      company: Boolean(hintCompany && hintCompany.trim()),
-      location: Boolean(hintLocation && hintLocation.trim()),
-      url: Boolean(sourceUrl && sourceUrl.trim())
+      title: Boolean(cleanedTitle),
+      company: Boolean(resolvedCompanyHint),
+      location: Boolean(resolvedLocationHint),
+      url: Boolean(resolvedUrl)
     }
   });
 
@@ -606,5 +825,8 @@ module.exports = {
   resolveUserByIngestionAddress,
   parseEmlBuffer,
   stripHtmlToText,
+  looksLikeJobOrPlacementEmail,
+  extractEmailEntitiesFromText,
+  extractJobUrlsFromEmail,
   ingestEmailPayload
 };

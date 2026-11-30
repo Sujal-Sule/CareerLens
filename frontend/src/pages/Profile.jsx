@@ -103,7 +103,7 @@ const Profile = () => {
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   const [newExp, setNewExp] = useState({ company: '', title: '', description: '' });
-  const [newEdu, setNewEdu] = useState({ institution: '', degree: '', field: '', year: '' });
+  const [newEdu, setNewEdu] = useState({ institution: '', degree: '', field: '', year: '', score: '' });
   const [newSkill, setNewSkill] = useState({ name: '', evidenceKind: 'CLAIMED', description: '', activityDate: '', verified: false });
   const [newProj, setNewProj] = useState({ title: '', technologies: '', description: '', repositoryUrl: '' });
   const [showAddSkill, setShowAddSkill] = useState(false);
@@ -456,7 +456,7 @@ const Profile = () => {
     e.preventDefault();
     const updated = { ...profile, education: [...profile.education, newEdu] };
     setProfile(updated);
-    setNewEdu({ institution: '', degree: '', field: '', year: '' });
+    setNewEdu({ institution: '', degree: '', field: '', year: '', score: '' });
     handleSaveProfile(updated);
   };
 
@@ -472,7 +472,10 @@ const Profile = () => {
         headers: { Authorization: `Bearer ${token}` },
         body: formData
       });
-      const uploadData = await uploadRes.json();
+      const uploadData = await uploadRes.json().catch(() => ({}));
+      if (!uploadRes.ok || !uploadData?.success) {
+        throw new Error(uploadData?.error || uploadData?.message || 'Resume upload failed');
+      }
       const targetDocId = uploadData?.documentId ? String(uploadData.documentId) : null;
 
       let completed = false;
@@ -487,7 +490,8 @@ const Profile = () => {
           const matchedDoc = targetDocId
             ? statusData.sourceDocuments.find((doc) => String(doc._id) === targetDocId)
             : statusData.sourceDocuments[0];
-          if (matchedDoc && (matchedDoc.status === 'COMPLETED' || matchedDoc.status === 'FAILED')) {
+          const docStatus = matchedDoc?.processingStatus || matchedDoc?.status;
+          if (docStatus === 'COMPLETED' || docStatus === 'FAILED') {
             completed = true;
             break;
           }
@@ -502,6 +506,7 @@ const Profile = () => {
     } catch (err) {
       console.error(err);
     } finally {
+      e.target.value = '';
       setIsUploading(false);
     }
   };
@@ -608,9 +613,14 @@ const Profile = () => {
                   </div>
                 )}
               </div>
-              {edu.year && (
-                <span className="cl-badge cl-badge-neutral">{edu.year}</span>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                {edu.score && (
+                  <span className="cl-badge cl-badge-neutral">{edu.score}</span>
+                )}
+                {edu.year && (
+                  <span className="cl-badge cl-badge-neutral">{edu.year}</span>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -634,7 +644,7 @@ const Profile = () => {
           value={newEdu.institution}
           onChange={(e) => setNewEdu({ ...newEdu, institution: e.target.value })}
         />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
           <input
             type="text"
             className="cl-input"
@@ -648,6 +658,13 @@ const Profile = () => {
             placeholder="Years (e.g. 2023 - 2027)"
             value={newEdu.year}
             onChange={(e) => setNewEdu({ ...newEdu, year: e.target.value })}
+          />
+          <input
+            type="text"
+            className="cl-input"
+            placeholder="CGPA / % (e.g. CGPA 7.87 or 85%)"
+            value={newEdu.score}
+            onChange={(e) => setNewEdu({ ...newEdu, score: e.target.value })}
           />
         </div>
         <button type="submit" className="cl-btn cl-btn-secondary" style={{ alignSelf: 'flex-start' }}>
