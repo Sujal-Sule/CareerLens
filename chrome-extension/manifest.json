@@ -30,8 +30,6 @@
   "host_permissions": [
     "https://careerlens-api.malaysiawest.cloudapp.azure.com/*",
     "https://careerlens.teamcodezilla.in/*",
-    "http://localhost:3000/*",
-    "http://localhost:5173/*",
     "*://*.linkedin.com/*",
     "*://*.indeed.com/*",
     "*://*.greenhouse.io/*",

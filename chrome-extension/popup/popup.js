@@ -1,4 +1,7 @@
 (() => {
+  const DEFAULT_API_BASE = 'https://careerlens-api.malaysiawest.cloudapp.azure.com';
+  const DEFAULT_WEB_BASE = 'https://careerlens.teamcodezilla.in';
+
   const els = {
     connSubtitle: document.getElementById('connSubtitle'),
     openInboxBtn: document.getElementById('openInboxBtn'),
@@ -10,6 +13,8 @@
     loginEmail: document.getElementById('loginEmail'),
     loginPassword: document.getElementById('loginPassword'),
     apiBaseInput: document.getElementById('apiBaseInput'),
+    webBaseInput: document.getElementById('webBaseInput'),
+    resetEndpointsBtn: document.getElementById('resetEndpointsBtn'),
     loginSubmitBtn: document.getElementById('loginSubmitBtn'),
     captureSection: document.getElementById('captureSection'),
     adapterBadge: document.getElementById('adapterBadge'),
@@ -68,7 +73,7 @@
   };
 
   let state = {
-    webBase: 'https://careerlens.teamcodezilla.in',
+    webBase: DEFAULT_WEB_BASE,
     detectedUrl: '',
     isEmailCapture: false,
     emailMeta: null,
@@ -458,9 +463,14 @@
   };
 
   const renderAuthState = async (authRes) => {
-    state.webBase = authRes?.webBase || 'http://localhost:5173';
-    if (authRes?.apiBase) {
-      els.apiBaseInput.value = authRes.apiBase;
+    const resolvedWebBase = String(authRes?.webBase || DEFAULT_WEB_BASE).replace(/\/+$/, '');
+    const resolvedApiBase = String(authRes?.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
+    state.webBase = resolvedWebBase;
+    if (els.apiBaseInput) {
+      els.apiBaseInput.value = resolvedApiBase;
+    }
+    if (els.webBaseInput) {
+      els.webBaseInput.value = resolvedWebBase;
     }
 
     if (authRes?.connected && authRes.user) {
@@ -526,15 +536,32 @@
     await renderAuthState(authRes);
   });
 
+  els.resetEndpointsBtn?.addEventListener('click', async () => {
+    showError('');
+    const authRes = await chrome.runtime.sendMessage({ type: 'AUTH_RESET_ENDPOINTS' });
+    await renderAuthState(authRes);
+  });
+
   els.syncWebTabBtn.addEventListener('click', async () => {
     showError('');
     els.syncWebTabBtn.disabled = true;
     els.syncWebTabBtn.textContent = 'Checking open CareerLens tab...';
+    const configuredApiBase = els.apiBaseInput?.value.trim().replace(/\/+$/, '');
+    const configuredWebBase = els.webBaseInput?.value.trim().replace(/\/+$/, '');
+    if (configuredApiBase || configuredWebBase) {
+      await chrome.runtime.sendMessage({
+        type: 'AUTH_UPDATE_CONFIG',
+        payload: {
+          ...(configuredApiBase ? { apiBase: configuredApiBase } : {}),
+          ...(configuredWebBase ? { webBase: configuredWebBase } : {})
+        }
+      });
+    }
     const res = await chrome.runtime.sendMessage({ type: 'AUTH_SYNC_WEB_TAB' });
     els.syncWebTabBtn.disabled = false;
     els.syncWebTabBtn.textContent = 'Connect from Open CareerLens Tab';
     if (!res?.ok) {
-      showError(res?.error || 'Could not sync session from CareerLens tab.');
+      showError(res?.error || `Could not sync session from CareerLens tab at ${configuredWebBase || state.webBase}.`);
       return;
     }
     await renderAuthState({ connected: true, ...res });
@@ -551,7 +578,8 @@
       payload: {
         email: els.loginEmail.value.trim(),
         password: els.loginPassword.value,
-        apiBase: els.apiBaseInput.value.trim()
+        apiBase: els.apiBaseInput.value.trim().replace(/\/+$/, ''),
+        webBase: els.webBaseInput?.value.trim().replace(/\/+$/, '') || undefined
       }
     });
 

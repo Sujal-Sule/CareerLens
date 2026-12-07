@@ -56,8 +56,25 @@
           <div class="cl-form cl-mt-sm">
             <label class="cl-field">
               <span>Backend API URL</span>
-              <input id="apiBaseInput" type="url" value="http://localhost:3000" />
+              <input
+                id="apiBaseInput"
+                type="url"
+                value="https://careerlens-api.malaysiawest.cloudapp.azure.com"
+                placeholder="https://careerlens-api.malaysiawest.cloudapp.azure.com"
+              />
             </label>
+            <label class="cl-field">
+              <span>Web App URL</span>
+              <input
+                id="webBaseInput"
+                type="url"
+                value="https://careerlens.teamcodezilla.in"
+                placeholder="https://careerlens.teamcodezilla.in"
+              />
+            </label>
+            <button type="button" id="resetEndpointsBtn" class="cl-btn cl-btn-secondary cl-btn-sm">
+              Reset to Production
+            </button>
           </div>
         </details>
 

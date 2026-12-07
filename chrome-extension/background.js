@@ -1,8 +1,15 @@
 const DEFAULT_API_BASE = 'https://careerlens-api.malaysiawest.cloudapp.azure.com';
 const DEFAULT_WEB_BASE = 'https://careerlens.teamcodezilla.in';
+const STALE_LOCAL_API_BASES = new Set(['http://localhost:3000', 'http://127.0.0.1:3000']);
+const STALE_LOCAL_WEB_BASES = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
 const CONTEXT_MENU_ID = 'careerlens-analyze-job';
 const MAX_STORED_CAPTURES = 30;
 const MAX_STORED_DRAFTS = 15;
+
+const normalizeBaseUrl = (raw = '', fallback = '') => {
+  const cleaned = String(raw || '').trim().replace(/\/+$/, '');
+  return cleaned || fallback;
+};
 
 const normalizeCaptureUrl = (rawUrl = '') => {
   try {
@@ -22,22 +29,56 @@ const normalizeCaptureUrl = (rawUrl = '') => {
   }
 };
 
-const getStoredAuth = async () => {
+const migrateStoredAuth = async () => {
   const { cl_auth: stored = {} } = await chrome.storage.local.get('cl_auth');
+  if (stored.migratedProdEndpointsV1) {
+    return stored;
+  }
+
+  const next = { ...stored, migratedProdEndpointsV1: true };
+  const rawApi = normalizeBaseUrl(stored.apiBase, '');
+  const rawWeb = normalizeBaseUrl(stored.webBase, '');
+
+  if (STALE_LOCAL_API_BASES.has(rawApi)) {
+    next.apiBase = DEFAULT_API_BASE;
+  }
+  if (STALE_LOCAL_WEB_BASES.has(rawWeb)) {
+    next.webBase = DEFAULT_WEB_BASE;
+  }
+
+  await chrome.storage.local.set({ cl_auth: next });
+  return next;
+};
+
+const getStoredAuth = async () => {
+  const stored = await migrateStoredAuth();
   return {
     token: stored.token || '',
     user: stored.user || null,
-    apiBase: (stored.apiBase || DEFAULT_API_BASE).replace(/\/+$/, ''),
-    webBase: (stored.webBase || DEFAULT_WEB_BASE).replace(/\/+$/, ''),
+    apiBase: normalizeBaseUrl(stored.apiBase, DEFAULT_API_BASE),
+    webBase: normalizeBaseUrl(stored.webBase, DEFAULT_WEB_BASE),
     verifiedAt: stored.verifiedAt || null
   };
 };
 
 const saveStoredAuth = async (nextAuth) => {
   const current = await getStoredAuth();
-  const merged = { ...current, ...nextAuth };
+  const merged = {
+    ...current,
+    ...nextAuth,
+    migratedProdEndpointsV1: true
+  };
+  merged.apiBase = normalizeBaseUrl(merged.apiBase, DEFAULT_API_BASE);
+  merged.webBase = normalizeBaseUrl(merged.webBase, DEFAULT_WEB_BASE);
   await chrome.storage.local.set({ cl_auth: merged });
   return merged;
+};
+
+const resetEndpointsToDefault = async () => {
+  return saveStoredAuth({
+    apiBase: DEFAULT_API_BASE,
+    webBase: DEFAULT_WEB_BASE
+  });
 };
 
 const clearStoredSession = async () => {
@@ -460,9 +501,10 @@ const handleAuthStatus = async () => {
   }
 };
 
-const handleAuthLogin = async ({ email, password, apiBase }) => {
+const handleAuthLogin = async ({ email, password, apiBase, webBase }) => {
   const auth = await saveStoredAuth({
-    ...(apiBase ? { apiBase: apiBase.replace(/\/+$/, '') } : {})
+    ...(apiBase ? { apiBase: normalizeBaseUrl(apiBase, DEFAULT_API_BASE) } : {}),
+    ...(webBase ? { webBase: normalizeBaseUrl(webBase, DEFAULT_WEB_BASE) } : {})
   });
   try {
     const res = await fetch(`${auth.apiBase}/api/auth/login`, {
@@ -487,43 +529,97 @@ const handleAuthLogin = async ({ email, password, apiBase }) => {
 
 const handleSyncFromWebTab = async () => {
   const auth = await getStoredAuth();
-  const originPattern = `${auth.webBase}/*`;
-  let tabs = [];
-  try {
-    tabs = await chrome.tabs.query({ url: originPattern });
-  } catch {}
+  const webBase = normalizeBaseUrl(auth.webBase, DEFAULT_WEB_BASE);
+  const apiBase = normalizeBaseUrl(auth.apiBase, DEFAULT_API_BASE);
 
-  if (!tabs || tabs.length === 0) {
+  let targetOrigin = '';
+  try {
+    targetOrigin = new URL(webBase).origin;
+  } catch {
     return {
       ok: false,
-      error: `Open ${auth.webBase} and sign in first, or use email login below.`
+      error: `Invalid Web App URL configured (${webBase}). Reset endpoints to ${DEFAULT_WEB_BASE} and try again.`
     };
   }
 
-  for (const tab of tabs) {
+  const candidateTabs = [];
+  const seenTabIds = new Set();
+  const pushUniqueTab = (tab) => {
+    if (!tab?.id || seenTabIds.has(tab.id) || !tab.url) return;
+    try {
+      const tabOrigin = new URL(tab.url).origin;
+      if (tabOrigin === targetOrigin || tab.url.replace(/\/+$/, '').startsWith(webBase)) {
+        seenTabIds.add(tab.id);
+        candidateTabs.push(tab);
+      }
+    } catch {}
+  };
+
+  try {
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    pushUniqueTab(activeTab);
+  } catch {}
+
+  try {
+    const queriedTabs = await chrome.tabs.query({ url: `${webBase}/*` });
+    for (const tab of queriedTabs || []) {
+      pushUniqueTab(tab);
+    }
+  } catch {}
+
+  if (candidateTabs.length === 0) {
+    try {
+      const originTabs = await chrome.tabs.query({ url: `${targetOrigin}/*` });
+      for (const tab of originTabs || []) {
+        pushUniqueTab(tab);
+      }
+    } catch {}
+  }
+
+  if (candidateTabs.length === 0) {
+    return {
+      ok: false,
+      error: `Open ${webBase} and sign in first, or use email login below.`
+    };
+  }
+
+  let foundToken = false;
+  let apiNetworkError = false;
+
+  for (const tab of candidateTabs) {
     try {
       const results = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         func: () => localStorage.getItem('token') || ''
       });
-      const token = results?.[0]?.result || '';
-      if (!token) continue;
+      const token = String(results?.[0]?.result || '').trim();
+      if (!token || token === 'undefined' || token === 'null') continue;
 
-      const res = await fetch(`${auth.apiBase}/api/auth/me`, {
+      foundToken = true;
+      const res = await fetch(`${apiBase}/api/auth/me`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!res.ok) continue;
       const data = await res.json();
       if (data?.user) {
         await saveStoredAuth({ token, user: data.user, verifiedAt: Date.now() });
-        return { ok: true, user: data.user, apiBase: auth.apiBase, webBase: auth.webBase };
+        return { ok: true, user: data.user, apiBase, webBase };
       }
-    } catch {}
+    } catch {
+      if (foundToken) apiNetworkError = true;
+    }
+  }
+
+  if (apiNetworkError) {
+    return {
+      ok: false,
+      error: `Found CareerLens session on ${webBase}, but could not verify it against ${apiBase}.`
+    };
   }
 
   return {
     ok: false,
-    error: `Found CareerLens tab, but no active login session was found. Please log in first.`
+    error: `Found CareerLens tab at ${webBase}, but no active login session was found. Please sign in at ${webBase} first.`
   };
 };
 
@@ -867,12 +963,14 @@ const ensureContextMenus = () => {
   } catch {}
 };
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(async () => {
   ensureContextMenus();
+  await migrateStoredAuth();
 });
 
-chrome.runtime.onStartup.addListener(() => {
+chrome.runtime.onStartup.addListener(async () => {
   ensureContextMenus();
+  await migrateStoredAuth();
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -995,6 +1093,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'AUTH_UPDATE_CONFIG':
         sendResponse({ ok: true, auth: await saveStoredAuth(message.payload || {}) });
         break;
+      case 'AUTH_RESET_ENDPOINTS': {
+        await resetEndpointsToDefault();
+        sendResponse(await handleAuthStatus());
+        break;
+      }
       case 'AUTH_LOGOUT':
         await clearStoredSession();
         sendResponse({ ok: true });
