@@ -68,7 +68,7 @@
   };
 
   let state = {
-    webBase: 'http://localhost:5173',
+    webBase: 'https://careerlens.teamcodezilla.in',
     detectedUrl: '',
     isEmailCapture: false,
     emailMeta: null,

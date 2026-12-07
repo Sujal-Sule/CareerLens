@@ -1,5 +1,5 @@
-const DEFAULT_API_BASE = 'http://localhost:3000';
-const DEFAULT_WEB_BASE = 'http://localhost:5173';
+const DEFAULT_API_BASE = 'https://careerlens-api.malaysiawest.cloudapp.azure.com';
+const DEFAULT_WEB_BASE = 'https://careerlens.teamcodezilla.in';
 const CONTEXT_MENU_ID = 'careerlens-analyze-job';
 const MAX_STORED_CAPTURES = 30;
 const MAX_STORED_DRAFTS = 15;
