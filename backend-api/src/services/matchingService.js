@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const axios = require('axios');
+const { mlUrl } = require('../config/ml');
 const Opportunity = require('../models/Opportunity');
 const Skill = require('../models/Skill');
 const Project = require('../models/Project');
@@ -317,7 +318,7 @@ async function getOrComputeOpportunityMatch(userId, opportunityId, forceRecomput
     }
   }
 
-  const mlRes = await axios.post('http://localhost:8000/match/semantic', {
+  const mlRes = await axios.post(mlUrl('/match/semantic'), {
     candidate_skills: Array.from(candidateSkillSet),
     candidate_graph: candidateGraph,
     requirements: skillReqs,

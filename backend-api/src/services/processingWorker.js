@@ -3,6 +3,7 @@ const path = require('path');
 const { Worker } = require('bullmq');
 const connection = require('../config/redis').connection;
 const axios = require('axios');
+const { mlUrl } = require('../config/ml');
 const SourceDocument = require('../models/SourceDocument');
 const { refreshReadinessIfInitialized } = require('./readinessService');
 const eventBus = require('./eventBus');
@@ -38,7 +39,7 @@ const processingWorker = new Worker('processing-queue', async job => {
       const path = require('path');
       const absolutePath = path.resolve(__dirname, '../../', fileUrl);
 
-      const response = await axios.post(`http://localhost:8000/extract/resume?file_path=${encodeURIComponent(absolutePath)}`);
+      const response = await axios.post(mlUrl(`/extract/resume?file_path=${encodeURIComponent(absolutePath)}`));
       const extractedData = response.data;
 
       await SourceDocument.findByIdAndUpdate(documentId, {
@@ -277,7 +278,7 @@ const processingWorker = new Worker('processing-queue', async job => {
         mlPayload.file_path = path.resolve(__dirname, '../../', filePath);
       }
 
-      const response = await axios.post('http://localhost:8000/extract/job-description', mlPayload);
+      const response = await axios.post(mlUrl('/extract/job-description'), mlPayload);
       const jdData = response.data;
 
       if (!jdData.is_valid_jd) {

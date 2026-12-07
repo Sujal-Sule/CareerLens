@@ -2,6 +2,7 @@ from fastapi import FastAPI, File, UploadFile, Request
 from pydantic import BaseModel
 import shutil
 import os
+import uuid
 import pdfplumber
 import docx
 import pytesseract
@@ -935,11 +936,13 @@ def semantic_match_endpoint(request: SemanticMatchRequest):
 @app.post("/extract/resume", response_model=ExtractedData)
 async def extract_resume(request: Optional[ExtractRequest] = None, file_path: str = None, document: Optional[UploadFile] = None):
     path_to_read = None
+    temp_file_path = None
     body_file_path = request.file_path if request else None
 
     if document and hasattr(document, "filename") and document.filename:
         os.makedirs("temp", exist_ok=True)
-        path_to_read = f"temp/{document.filename}"
+        temp_file_path = os.path.join("temp", f"{uuid.uuid4().hex}_{os.path.basename(document.filename)}")
+        path_to_read = temp_file_path
         with open(path_to_read, "wb") as buffer:
             shutil.copyfileobj(document.file, buffer)
     elif body_file_path:
@@ -949,27 +952,34 @@ async def extract_resume(request: Optional[ExtractRequest] = None, file_path: st
     else:
         return ExtractedData(headline="Failed to read file path", skills=[])
 
-    extracted_text = extract_text_from_any_file(path_to_read)
-    lines = [l.strip() for l in extracted_text.split('\n') if l.strip()]
+    try:
+        extracted_text = extract_text_from_any_file(path_to_read)
+        lines = [l.strip() for l in extracted_text.split('\n') if l.strip()]
 
-    headline = extract_headline_text(extracted_text, lines)
-    norm_skills = extract_normalized_skills(extracted_text)
-    skills = [s["canonical"] for s in norm_skills]
-    target_roles = extract_target_roles(extracted_text, headline, skills)
-    education = extract_education_entries(extracted_text)
-    projects = extract_project_entries(extracted_text)
-    experience = extract_experience_entries(extracted_text)
+        headline = extract_headline_text(extracted_text, lines)
+        norm_skills = extract_normalized_skills(extracted_text)
+        skills = [s["canonical"] for s in norm_skills]
+        target_roles = extract_target_roles(extracted_text, headline, skills)
+        education = extract_education_entries(extracted_text)
+        projects = extract_project_entries(extracted_text)
+        experience = extract_experience_entries(extracted_text)
 
-    return ExtractedData(
-        headline=headline,
-        targetRoles=target_roles,
-        skills=skills,
-        normalizedSkills=norm_skills,
-        experience=experience,
-        education=education,
-        projects=projects,
-        raw_text=extracted_text[:1500]
-    )
+        return ExtractedData(
+            headline=headline,
+            targetRoles=target_roles,
+            skills=skills,
+            normalizedSkills=norm_skills,
+            experience=experience,
+            education=education,
+            projects=projects,
+            raw_text=extracted_text[:1500]
+        )
+    finally:
+        if temp_file_path and os.path.exists(temp_file_path):
+            try:
+                os.unlink(temp_file_path)
+            except OSError:
+                pass
 
 @app.post("/extract/job-description", response_model=JDExtractedData)
 async def extract_job_description(request: Request):
@@ -977,49 +987,57 @@ async def extract_job_description(request: Request):
     text_content = ""
     source_url = None
     file_path = None
+    temp_path = None
 
-    if "application/json" in content_type:
-        try:
-            body = await request.json()
-            text_content = body.get("text", "")
-            source_url = body.get("url")
-            file_path = body.get("file_path")
-        except Exception:
-            pass
-    elif "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
-        form = await request.form()
-        text_content = form.get("text", "")
-        source_url = form.get("url")
-        file_path = form.get("file_path")
-        file_item = form.get("document")
-        if file_item and hasattr(file_item, "filename") and file_item.filename:
-            os.makedirs("temp", exist_ok=True)
-            temp_path = f"temp/{file_item.filename}"
-            with open(temp_path, "wb") as buffer:
-                shutil.copyfileobj(file_item.file, buffer)
-            text_content = extract_text_from_any_file(temp_path)
+    try:
+        if "application/json" in content_type:
+            try:
+                body = await request.json()
+                text_content = body.get("text", "")
+                source_url = body.get("url")
+                file_path = body.get("file_path")
+            except Exception:
+                pass
+        elif "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
+            form = await request.form()
+            text_content = form.get("text", "")
+            source_url = form.get("url")
+            file_path = form.get("file_path")
+            file_item = form.get("document")
+            if file_item and hasattr(file_item, "filename") and file_item.filename:
+                os.makedirs("temp", exist_ok=True)
+                temp_path = os.path.join("temp", f"{uuid.uuid4().hex}_{os.path.basename(file_item.filename)}")
+                with open(temp_path, "wb") as buffer:
+                    shutil.copyfileobj(file_item.file, buffer)
+                text_content = extract_text_from_any_file(temp_path)
 
-    file_text = ""
-    if file_path:
-        file_text = extract_text_from_any_file(file_path)
+        file_text = ""
+        if file_path:
+            file_text = extract_text_from_any_file(file_path)
 
-    query_file_path = request.query_params.get("file_path")
-    if not file_text and query_file_path:
-        file_text = extract_text_from_any_file(query_file_path)
+        query_file_path = request.query_params.get("file_path")
+        if not file_text and query_file_path:
+            file_text = extract_text_from_any_file(query_file_path)
 
-    combined_text = ""
-    if text_content and file_text:
-        combined_text = f"{text_content.strip()}\n\n=== ATTACHED JD DOCUMENT ===\n\n{file_text.strip()}"
-    elif text_content:
-        combined_text = text_content.strip()
-    elif file_text:
-        combined_text = file_text.strip()
+        combined_text = ""
+        if text_content and file_text:
+            combined_text = f"{text_content.strip()}\n\n=== ATTACHED JD DOCUMENT ===\n\n{file_text.strip()}"
+        elif text_content:
+            combined_text = text_content.strip()
+        elif file_text:
+            combined_text = file_text.strip()
 
-    query_url = request.query_params.get("url")
-    if not source_url and query_url:
-        source_url = query_url
+        query_url = request.query_params.get("url")
+        if not source_url and query_url:
+            source_url = query_url
 
-    return extract_jd_entities(combined_text, source_url)
+        return extract_jd_entities(combined_text, source_url)
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
 
 
 class NextQuestionRequest(BaseModel):

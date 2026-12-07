@@ -19,15 +19,30 @@ function extractToken(socket) {
   return null;
 }
 
+function buildAllowedOrigins() {
+  const origins = [
+    'http://localhost:5173',
+    'http://localhost:3000',
+    /^chrome-extension:\/\/.*/
+  ];
+  const envOrigins = [
+    process.env.FRONTEND_URL,
+    ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',') : [])
+  ];
+  for (const raw of envOrigins) {
+    const cleaned = String(raw || '').trim().replace(/\/+$/, '');
+    if (cleaned && !origins.includes(cleaned)) {
+      origins.push(cleaned);
+    }
+  }
+  return origins;
+}
+
 function initSocketServer(httpServer) {
   io = new Server(httpServer, {
     destroyUpgrade: false,
     cors: {
-      origin: [
-        'http://localhost:5173',
-        'http://localhost:3000',
-        /^chrome-extension:\/\/.*/
-      ],
+      origin: buildAllowedOrigins(),
       methods: ['GET', 'POST', 'PATCH', 'DELETE'],
       credentials: true
     },

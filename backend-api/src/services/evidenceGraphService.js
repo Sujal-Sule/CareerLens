@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { mlUrl } = require('../config/ml');
 const Skill = require('../models/Skill');
 const Evidence = require('../models/Evidence');
 const Project = require('../models/Project');
@@ -23,7 +24,7 @@ async function getSkillCatalogGraph() {
     return catalogCache.byCanonical;
   }
   try {
-    const res = await axios.get('http://localhost:8000/skills/catalog', { timeout: 3000 });
+    const res = await axios.get(mlUrl('/skills/catalog'), { timeout: 3000 });
     const entries = res.data?.skills || [];
     const map = {};
     for (const item of entries) {
@@ -46,7 +47,7 @@ async function normalizeSkillsBatch(rawNames) {
   if (uniqueNames.length === 0) return {};
 
   try {
-    const res = await axios.post('http://localhost:8000/skills/normalize', { skills: uniqueNames }, { timeout: 4000 });
+    const res = await axios.post(mlUrl('/skills/normalize'), { skills: uniqueNames }, { timeout: 4000 });
     const map = {};
     for (const entry of (res.data?.normalized || [])) {
       map[entry.raw] = {

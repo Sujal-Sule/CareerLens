@@ -1,0 +1,17 @@
+.git
+.env
+.env.*
+node_modules
+venv
+.venv
+backend-api/node_modules
+backend-api/uploads
+backend-api/.env
+backend-api/client_secret_*.json
+backend-ml/venv
+backend-ml/__pycache__
+backend-ml/temp
+frontend/node_modules
+frontend/dist
+landingPage/node_modules
+landingPage/dist

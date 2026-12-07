@@ -22,6 +22,7 @@ import EmailConnectorPanel from '../components/EmailConnectorPanel';
 import PaginationControls from '../components/PaginationControls';
 import StudentSkillGraph from '../components/StudentSkillGraph';
 import { ProfileSkeleton } from '../components/Skeletons';
+import { API_BASE } from '../utils/opportunityHelpers';
 import {
   getWorkspaceCache,
   invalidateWorkspaceCache,
@@ -135,7 +136,7 @@ const Profile = () => {
 
   const fetchSkillGraph = useCallback(async (signal) => {
     try {
-      const res = await fetch('http://localhost:3000/api/evidence/graph', {
+      const res = await fetch(`${API_BASE}/api/evidence/graph`, {
         headers: { Authorization: `Bearer ${token}` },
         signal
       });
@@ -168,11 +169,11 @@ const Profile = () => {
   const fetchProfileAndGraph = useCallback(async (signal) => {
     try {
       const [profRes, graphRes] = await Promise.all([
-        fetch('http://localhost:3000/api/profile', {
+        fetch(`${API_BASE}/api/profile`, {
           headers: { Authorization: `Bearer ${token}` },
           signal
         }),
-        fetch('http://localhost:3000/api/evidence/graph', {
+        fetch(`${API_BASE}/api/evidence/graph`, {
           headers: { Authorization: `Bearer ${token}` },
           signal
         })
@@ -297,7 +298,7 @@ const Profile = () => {
   const handleSyncGraph = async () => {
     setIsSyncingGraph(true);
     try {
-      const res = await fetch('http://localhost:3000/api/evidence/sync', {
+      const res = await fetch(`${API_BASE}/api/evidence/sync`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -326,7 +327,7 @@ const Profile = () => {
     e.preventDefault();
     if (!newSkill.name.trim()) return;
     try {
-      const res = await fetch('http://localhost:3000/api/evidence', {
+      const res = await fetch(`${API_BASE}/api/evidence`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -352,7 +353,7 @@ const Profile = () => {
 
   const handleUpdateEvidence = async (evidenceId, updates) => {
     try {
-      const res = await fetch(`http://localhost:3000/api/evidence/${evidenceId}`, {
+      const res = await fetch(`${API_BASE}/api/evidence/${evidenceId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(updates)
@@ -369,7 +370,7 @@ const Profile = () => {
 
   const handleDeleteEvidence = async (evidenceId) => {
     try {
-      const res = await fetch(`http://localhost:3000/api/evidence/${evidenceId}`, {
+      const res = await fetch(`${API_BASE}/api/evidence/${evidenceId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -388,7 +389,7 @@ const Profile = () => {
     if (!newProj.title.trim()) return;
     const techs = newProj.technologies.split(',').map((t) => t.trim()).filter(Boolean);
     try {
-      const res = await fetch('http://localhost:3000/api/profile/projects', {
+      const res = await fetch(`${API_BASE}/api/profile/projects`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -413,7 +414,7 @@ const Profile = () => {
   const handleDeleteProject = async (projectId) => {
     if (!projectId) return;
     try {
-      const res = await fetch(`http://localhost:3000/api/profile/projects/${projectId}`, {
+      const res = await fetch(`${API_BASE}/api/profile/projects/${projectId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -429,7 +430,7 @@ const Profile = () => {
 
   const handleSaveProfile = async (updatedProfileObj = profile) => {
     try {
-      await fetch('http://localhost:3000/api/profile', {
+      await fetch(`${API_BASE}/api/profile`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
         body: JSON.stringify(updatedProfileObj)
@@ -467,7 +468,7 @@ const Profile = () => {
     const formData = new FormData();
     formData.append('resume', file);
     try {
-      const uploadRes = await fetch('http://localhost:3000/api/profile/resume', {
+      const uploadRes = await fetch(`${API_BASE}/api/profile/resume`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: formData
@@ -481,7 +482,7 @@ const Profile = () => {
       let completed = false;
       for (let attempt = 0; attempt < 14; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 1200));
-        const statusRes = await fetch('http://localhost:3000/api/profile', {
+        const statusRes = await fetch(`${API_BASE}/api/profile`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         const statusData = await statusRes.json();

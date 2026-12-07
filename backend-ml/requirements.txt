@@ -2,7 +2,6 @@ fastapi
 uvicorn
 pydantic
 pdfplumber
-redis
 PyPDF2
 python-multipart
 pytesseract
