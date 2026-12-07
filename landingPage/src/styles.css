@@ -3121,6 +3121,12 @@ summary::-webkit-details-marker {
   align-items: center;
 }
 
+.landing-root .footer-privacy-link {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  min-block-size: 24px;
+}
+
 /* ------------------------------------------------------- footer reveal --- */
 /* The footer is parked underneath the page. The last chapter slides up off
    it, so the wordmark is uncovered rather than scrolled to. Only where the

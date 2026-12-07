@@ -11,6 +11,7 @@ import Assessments from './pages/Assessments';
 import Interviews from './pages/Interviews';
 import Intelligence from './pages/Intelligence';
 import LandingPage from './landing/LandingPage';
+import PrivacyPolicy from './pages/PrivacyPolicy';
 import { SocketProvider } from './context/SocketContext';
 
 const ScrollToTop = () => {
@@ -35,6 +36,7 @@ function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/privacy" element={<PrivacyPolicy />} />
         
         <Route element={
           <ProtectedRoute>

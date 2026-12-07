@@ -1,0 +1,209 @@
+.privacy-shell {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  line-height: 1.65;
+  display: flex;
+  flex-direction: column;
+}
+
+.privacy-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(204, 214, 240, 0.88);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+
+.privacy-nav {
+  width: min(100% - var(--gutter) * 2, var(--maxw));
+  margin-inline: auto;
+  min-block-size: 4.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-block: 0.5rem;
+}
+
+.privacy-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  min-block-size: 2.75rem;
+}
+
+.privacy-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.75rem;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.45);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.privacy-back-link:hover {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+.privacy-main {
+  flex: 1;
+  width: min(100% - var(--gutter) * 2, 62rem);
+  margin-inline: auto;
+  padding-block: clamp(2.5rem, 5vw, 4.75rem);
+}
+
+.privacy-hero {
+  margin-bottom: clamp(2rem, 4vw, 3rem);
+}
+
+.privacy-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.privacy-title {
+  font-size: clamp(2.25rem, 1.5rem + 3vw, 3.75rem);
+  line-height: 1.05;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  margin: 0 0 1rem;
+}
+
+.privacy-title .serif {
+  font-size: 1.06em;
+}
+
+.privacy-lead {
+  max-width: 65ch;
+  font-size: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.privacy-paper {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 1.25rem;
+  padding: clamp(1.5rem, 4vw, 3.25rem);
+  box-shadow: 0 24px 60px rgba(10, 17, 40, 0.08);
+}
+
+.privacy-article {
+  max-width: 68ch;
+}
+
+.privacy-section + .privacy-section {
+  margin-top: 2.25rem;
+  padding-top: 2rem;
+  border-top: 1px solid rgba(10, 17, 40, 0.12);
+}
+
+.privacy-section h2 {
+  font-size: clamp(1.25rem, 1.1rem + 0.75vw, 1.625rem);
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  margin: 0 0 0.875rem;
+}
+
+.privacy-section p {
+  font-size: 1rem;
+  line-height: 1.7;
+  color: #1f2a44;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  margin: 0 0 0.875rem;
+}
+
+.privacy-section p:last-child {
+  margin-bottom: 0;
+}
+
+.privacy-list {
+  margin: 0.75rem 0 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.625rem;
+}
+
+.privacy-list li {
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2a44;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.privacy-inline-code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  padding: 0.12em 0.4em;
+  border-radius: 0.35rem;
+  background: rgba(10, 17, 40, 0.08);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.privacy-callout {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  border-left: 3px solid var(--ink);
+  background: rgba(10, 17, 40, 0.05);
+  border-radius: 0 0.75rem 0.75rem 0;
+}
+
+.privacy-footer {
+  border-top: 1px solid var(--line);
+  padding: 1.5rem 0 2.25rem;
+}
+
+.privacy-footer-inner {
+  width: min(100% - var(--gutter) * 2, var(--maxw));
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.landing-root .privacy-footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: 2rem;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}

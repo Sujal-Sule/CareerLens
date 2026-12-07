@@ -1658,6 +1658,9 @@ export default function LandingPage() {
           <div className="footer-bottom">
             <span>© 2026 CareerLens </span>
             <span>Evidence-based career intelligence</span>
+            <Link to="/privacy" className="footer-privacy-link">
+              <Roll>Privacy Policy</Roll>
+            </Link>
             <a href="#hero" className="back-top">
               <Roll>Back to top</Roll>
               <ArrowUpRight size={16} />

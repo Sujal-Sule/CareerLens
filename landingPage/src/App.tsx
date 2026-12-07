@@ -1634,6 +1634,12 @@ export default function App() {
           <div className="footer-bottom">
             <span>© 2026 CareerLens </span>
             <span>Evidence-based career intelligence</span>
+            <a
+              href="https://careerlens.teamcodezilla.in/privacy"
+              className="footer-privacy-link"
+            >
+              <Roll>Privacy Policy</Roll>
+            </a>
             <a href="#hero" className="back-top">
               <Roll>Back to top</Roll>
               <ArrowUpRight size={16} />
