@@ -697,6 +697,10 @@ export default function LandingPage() {
                 <ActionLink href="#sources" secondary>
                   Start at the sources
                 </ActionLink>
+                <Link className="text-link" to="/extension">
+                  <Roll>Get Browser Extension</Roll>
+                  <ArrowUpRight size={16} />
+                </Link>
               </div>
               <div className="hero-note">
                 <span className="note-line" /> BUILT BY THREE CSE STUDENTS ·
@@ -1658,9 +1662,14 @@ export default function LandingPage() {
           <div className="footer-bottom">
             <span>© 2026 CareerLens </span>
             <span>Evidence-based career intelligence</span>
-            <Link to="/privacy" className="footer-privacy-link">
-              <Roll>Privacy Policy</Roll>
-            </Link>
+            <div className="footer-links">
+              <Link to="/extension" className="footer-privacy-link">
+                <Roll>Get Browser Extension</Roll>
+              </Link>
+              <Link to="/privacy" className="footer-privacy-link">
+                <Roll>Privacy Policy</Roll>
+              </Link>
+            </div>
             <a href="#hero" className="back-top">
               <Roll>Back to top</Roll>
               <ArrowUpRight size={16} />

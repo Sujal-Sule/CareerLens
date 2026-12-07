@@ -674,6 +674,13 @@ export default function App() {
                 <ActionLink href="#sources" secondary>
                   Start at the sources
                 </ActionLink>
+                <a
+                  className="text-link"
+                  href="https://careerlens.teamcodezilla.in/extension"
+                >
+                  <Roll>Get Browser Extension</Roll>
+                  <ArrowUpRight size={16} />
+                </a>
               </div>
               <div className="hero-note">
                 <span className="note-line" /> BUILT BY THREE CSE STUDENTS ·
@@ -1634,12 +1641,20 @@ export default function App() {
           <div className="footer-bottom">
             <span>© 2026 CareerLens </span>
             <span>Evidence-based career intelligence</span>
-            <a
-              href="https://careerlens.teamcodezilla.in/privacy"
-              className="footer-privacy-link"
-            >
-              <Roll>Privacy Policy</Roll>
-            </a>
+            <div className="footer-links">
+              <a
+                href="https://careerlens.teamcodezilla.in/extension"
+                className="footer-privacy-link"
+              >
+                <Roll>Get Browser Extension</Roll>
+              </a>
+              <a
+                href="https://careerlens.teamcodezilla.in/privacy"
+                className="footer-privacy-link"
+              >
+                <Roll>Privacy Policy</Roll>
+              </a>
+            </div>
             <a href="#hero" className="back-top">
               <Roll>Back to top</Roll>
               <ArrowUpRight size={16} />

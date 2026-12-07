@@ -3136,7 +3136,16 @@ summary::-webkit-details-marker {
   align-items: center;
 }
 
+.footer-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
 .landing-root .footer-privacy-link {
+  display: inline-flex;
+  align-items: center;
   text-decoration: underline;
   text-underline-offset: 4px;
   min-block-size: 24px;
