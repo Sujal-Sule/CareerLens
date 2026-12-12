@@ -1,7 +1,11 @@
-const DEFAULT_API_BASE = 'https://careerlens-api.malaysiawest.cloudapp.azure.com';
+const DEFAULT_API_BASE = 'https://api.careerlens.teamcodezilla.in';
 const DEFAULT_WEB_BASE = 'https://careerlens.teamcodezilla.in';
-const STALE_LOCAL_API_BASES = new Set(['http://localhost:3000', 'http://127.0.0.1:3000']);
-const STALE_LOCAL_WEB_BASES = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
+const STALE_API_BASES = new Set([
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'https://careerlens-api.malaysiawest.cloudapp.azure.com'
+]);
+const STALE_WEB_BASES = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
 const CONTEXT_MENU_ID = 'careerlens-analyze-job';
 const MAX_STORED_CAPTURES = 30;
 const MAX_STORED_DRAFTS = 15;
@@ -31,18 +35,18 @@ const normalizeCaptureUrl = (rawUrl = '') => {
 
 const migrateStoredAuth = async () => {
   const { cl_auth: stored = {} } = await chrome.storage.local.get('cl_auth');
-  if (stored.migratedProdEndpointsV1) {
+  if (stored.migratedProdEndpointsV2) {
     return stored;
   }
 
-  const next = { ...stored, migratedProdEndpointsV1: true };
+  const next = { ...stored, migratedProdEndpointsV2: true };
   const rawApi = normalizeBaseUrl(stored.apiBase, '');
   const rawWeb = normalizeBaseUrl(stored.webBase, '');
 
-  if (STALE_LOCAL_API_BASES.has(rawApi)) {
+  if (STALE_API_BASES.has(rawApi)) {
     next.apiBase = DEFAULT_API_BASE;
   }
-  if (STALE_LOCAL_WEB_BASES.has(rawWeb)) {
+  if (STALE_WEB_BASES.has(rawWeb)) {
     next.webBase = DEFAULT_WEB_BASE;
   }
 
@@ -66,7 +70,7 @@ const saveStoredAuth = async (nextAuth) => {
   const merged = {
     ...current,
     ...nextAuth,
-    migratedProdEndpointsV1: true
+    migratedProdEndpointsV2: true
   };
   merged.apiBase = normalizeBaseUrl(merged.apiBase, DEFAULT_API_BASE);
   merged.webBase = normalizeBaseUrl(merged.webBase, DEFAULT_WEB_BASE);

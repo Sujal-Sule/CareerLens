@@ -133,7 +133,7 @@ export default function ExtensionDownload() {
           </p>
 
           <div className="ext-specs-row">
-            <span className="ext-spec-pill">Version v1.2.0</span>
+            <span className="ext-spec-pill">Version v1.2.1</span>
             <span className="ext-spec-pill">Manifest V3</span>
             <span className="ext-spec-pill">Chrome · Brave · Edge · Arc</span>
           </div>
@@ -273,7 +273,7 @@ export default function ExtensionDownload() {
                     in on the dashboard, or expand <strong>Server Endpoints</strong> in the popup to
                     verify the production URLs (API:{' '}
                     <span className="privacy-inline-code">
-                      https://careerlens-api.malaysiawest.cloudapp.azure.com
+                      https://api.careerlens.teamcodezilla.in
                     </span>
                     , Web:{' '}
                     <span className="privacy-inline-code">

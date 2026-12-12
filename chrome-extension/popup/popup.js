@@ -1,5 +1,5 @@
 (() => {
-  const DEFAULT_API_BASE = 'https://careerlens-api.malaysiawest.cloudapp.azure.com';
+  const DEFAULT_API_BASE = 'https://api.careerlens.teamcodezilla.in';
   const DEFAULT_WEB_BASE = 'https://careerlens.teamcodezilla.in';
 
   const els = {

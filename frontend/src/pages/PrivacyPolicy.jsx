@@ -113,7 +113,7 @@ export default function PrivacyPolicy() {
                   it locally in <span className="privacy-inline-code">chrome.storage</span> solely to
                   authenticate API requests to{' '}
                   <span className="privacy-inline-code">
-                    https://careerlens-api.malaysiawest.cloudapp.azure.com
+                    https://api.careerlens.teamcodezilla.in
                   </span>
                   .
                 </li>
