@@ -818,6 +818,24 @@ html:has(> head > meta[name="color-scheme"][content="dark"]) .auth-panel-side {
   outline-offset: 2px;
 }
 
+.auth-legal-note {
+  margin: 14px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.auth-legal-note a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.auth-legal-note a:focus-visible {
+  outline: 2px solid var(--accent-status);
+  outline-offset: 2px;
+}
+
 .auth-foot {
   padding-top: 16px;
   border-top: 1px solid rgba(10, 17, 40, 0.1);

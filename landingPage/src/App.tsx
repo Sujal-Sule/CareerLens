@@ -1646,13 +1646,19 @@ export default function App() {
                 href="https://careerlens.teamcodezilla.in/extension"
                 className="footer-privacy-link"
               >
-                <Roll>Get Browser Extension</Roll>
+                <Roll>Browser Extension</Roll>
               </a>
               <a
                 href="https://careerlens.teamcodezilla.in/privacy"
                 className="footer-privacy-link"
               >
                 <Roll>Privacy Policy</Roll>
+              </a>
+              <a
+                href="https://careerlens.teamcodezilla.in/terms"
+                className="footer-privacy-link"
+              >
+                <Roll>Terms of Service</Roll>
               </a>
             </div>
             <a href="#hero" className="back-top">

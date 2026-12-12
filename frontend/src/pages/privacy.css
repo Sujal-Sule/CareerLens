@@ -199,6 +199,13 @@
   color: var(--muted);
 }
 
+.privacy-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+}
+
 .landing-root .privacy-footer-link {
   display: inline-flex;
   align-items: center;

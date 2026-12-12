@@ -182,9 +182,14 @@ export default function PrivacyPolicy() {
       <footer className="privacy-footer">
         <div className="privacy-footer-inner">
           <span>© 2026 CareerLens</span>
-          <Link to="/" className="privacy-footer-link">
-            Return to CareerLens Home
-          </Link>
+          <div className="privacy-footer-links">
+            <Link to="/terms" className="privacy-footer-link">
+              Terms of Service
+            </Link>
+            <Link to="/" className="privacy-footer-link">
+              Return to CareerLens Home
+            </Link>
+          </div>
         </div>
       </footer>
     </div>

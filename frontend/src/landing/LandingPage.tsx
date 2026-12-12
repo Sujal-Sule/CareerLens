@@ -1664,10 +1664,13 @@ export default function LandingPage() {
             <span>Evidence-based career intelligence</span>
             <div className="footer-links">
               <Link to="/extension" className="footer-privacy-link">
-                <Roll>Get Browser Extension</Roll>
+                <Roll>Browser Extension</Roll>
               </Link>
               <Link to="/privacy" className="footer-privacy-link">
                 <Roll>Privacy Policy</Roll>
+              </Link>
+              <Link to="/terms" className="footer-privacy-link">
+                <Roll>Terms of Service</Roll>
               </Link>
             </div>
             <a href="#hero" className="back-top">

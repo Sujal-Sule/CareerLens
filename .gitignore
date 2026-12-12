@@ -15,3 +15,5 @@ temp/
 *.zip
 tests/
 *.pem
+client_secret_*.json
+logo.png

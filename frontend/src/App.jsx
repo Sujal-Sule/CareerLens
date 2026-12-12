@@ -12,6 +12,7 @@ import Interviews from './pages/Interviews';
 import Intelligence from './pages/Intelligence';
 import LandingPage from './landing/LandingPage';
 import PrivacyPolicy from './pages/PrivacyPolicy';
+import TermsOfService from './pages/TermsOfService';
 import ExtensionDownload from './pages/ExtensionDownload';
 import { SocketProvider } from './context/SocketContext';
 
@@ -38,6 +39,7 @@ function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/privacy" element={<PrivacyPolicy />} />
+        <Route path="/terms" element={<TermsOfService />} />
         <Route path="/extension" element={<ExtensionDownload />} />
         
         <Route element={
