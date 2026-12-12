@@ -33,9 +33,11 @@ Docker Compose reads this file for variable substitution in `docker-compose.yml`
 ### Google OAuth & Gmail Connector
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `GOOGLE_CLIENT_ID` | If Google Sign-In / Gmail sync enabled | Google Cloud OAuth 2.0 Client ID |
-| `GOOGLE_CLIENT_SECRET` | If Google Sign-In / Gmail sync enabled | Google Cloud OAuth 2.0 Client Secret |
+| `GOOGLE_CLIENT_ID` | If Google Sign-In enabled | Google Cloud OAuth 2.0 Client ID |
+| `GOOGLE_CLIENT_SECRET` | If Google Sign-In enabled | Google Cloud OAuth 2.0 Client Secret |
 | `GOOGLE_AUTH_CALLBACK_URL` | Optional | Defaults to `${BACKEND_URL}/api/auth/google/callback` |
+| `GOOGLE_EMAIL_CLIENT_ID` | If Gmail sync uses separate OAuth client | Dedicated Gmail OAuth Client ID (falls back to `GOOGLE_CLIENT_ID`) |
+| `GOOGLE_EMAIL_CLIENT_SECRET` | If Gmail sync uses separate OAuth client | Dedicated Gmail OAuth Client Secret (falls back to `GOOGLE_CLIENT_SECRET`) |
 | `GOOGLE_EMAIL_CALLBACK_URL` | Optional | Defaults to `${BACKEND_URL}/api/email/gmail/callback` |
 
 ### GitHub OAuth & Sync

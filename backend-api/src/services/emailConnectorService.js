@@ -19,9 +19,9 @@ function getOAuthUrls() {
 function getGmailConfig() {
   const { backendUrl } = getOAuthUrls();
   return {
-    clientId: process.env.GOOGLE_CLIENT_ID || '',
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-    callbackUrl: process.env.GOOGLE_EMAIL_CALLBACK_URL || `${backendUrl}/api/email/gmail/callback`
+    clientId: (process.env.GOOGLE_EMAIL_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '').trim(),
+    clientSecret: (process.env.GOOGLE_EMAIL_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+    callbackUrl: (process.env.GOOGLE_EMAIL_CALLBACK_URL || `${backendUrl}/api/email/gmail/callback`).trim()
   };
 }
 

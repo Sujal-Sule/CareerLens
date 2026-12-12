@@ -318,7 +318,7 @@ for (const [slug, cfg] of Object.entries(PROVIDER_HANDLERS)) {
         return res.status(400).json({
           success: false,
           code: 'OAUTH_NOT_CONFIGURED',
-          error: `${cfg.label} OAuth is not configured on this server. Set ${cfg.providerKey === 'GOOGLE' ? 'GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET' : 'OUTLOOK_CLIENT_ID / OUTLOOK_CLIENT_SECRET'} or connect using an Access Token.`
+          error: `${cfg.label} OAuth is not configured on this server. Set ${cfg.providerKey === 'GOOGLE' ? 'GOOGLE_EMAIL_CLIENT_ID / GOOGLE_EMAIL_CLIENT_SECRET (or GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)' : 'OUTLOOK_CLIENT_ID / OUTLOOK_CLIENT_SECRET'} or connect using an Access Token.`
         });
       }
 
