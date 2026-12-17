@@ -4,6 +4,7 @@ const path = require('path');
 const mongoose = require('mongoose');
 const router = express.Router();
 const auth = require('../middleware/auth');
+const aiQuotaLimiter = require('../middleware/aiQuotaLimiter');
 const upload = require('../config/upload');
 const Opportunity = require('../models/Opportunity');
 const SourceDocument = require('../models/SourceDocument');
@@ -39,7 +40,7 @@ router.get('/runs/recent', auth, async (req, res, next) => {
   }
 });
 
-router.post('/reprocess-failed', auth, async (req, res, next) => {
+router.post('/reprocess-failed', auth, aiQuotaLimiter('JD_ANALYSIS', 25), async (req, res, next) => {
   try {
     const failedOpps = await Opportunity.find({
       user: req.user._id,
@@ -74,7 +75,7 @@ router.post('/reprocess-failed', auth, async (req, res, next) => {
   }
 });
 
-router.post('/recompute-stale', auth, async (req, res, next) => {
+router.post('/recompute-stale', auth, aiQuotaLimiter('JD_ANALYSIS', 25), async (req, res, next) => {
   try {
     const staleMatches = await MatchResult.find({
       user: req.user._id,
@@ -180,7 +181,7 @@ router.get('/:id', auth, async (req, res, next) => {
 // @route   POST /api/opportunities/ingest
 // @desc    Ingest opportunity via pasted JD text or file upload (PDF/DOCX/TXT/Images)
 // @access  Private
-router.post('/ingest', auth, upload.single('document'), async (req, res, next) => {
+router.post('/ingest', auth, aiQuotaLimiter('JD_ANALYSIS', 25), upload.single('document'), async (req, res, next) => {
   try {
     const { text, title, company, url, location } = req.body;
     const file = req.file;
@@ -539,7 +540,7 @@ router.get('/:id/match', auth, async (req, res, next) => {
   }
 });
 
-router.post('/:id/match', auth, async (req, res, next) => {
+router.post('/:id/match', auth, aiQuotaLimiter('JD_ANALYSIS', 25), async (req, res, next) => {
   try {
     const matchResult = await computeOpportunityMatch(req.user._id, req.params.id);
     res.json({ success: true, match: matchResult });
@@ -645,7 +646,7 @@ router.delete('/:id/requirements/:reqId', auth, async (req, res, next) => {
   }
 });
 
-router.post('/:id/reprocess', auth, async (req, res, next) => {
+router.post('/:id/reprocess', auth, aiQuotaLimiter('JD_ANALYSIS', 25), async (req, res, next) => {
   try {
     const opportunity = await Opportunity.findOne({ _id: req.params.id, user: req.user._id }).populate('sourceDocument');
     if (!opportunity) {

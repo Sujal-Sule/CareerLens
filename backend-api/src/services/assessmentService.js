@@ -8,8 +8,8 @@ const ReadinessResult = require('../models/ReadinessResult');
 const { ingestAdapterPayload } = require('./evidenceGraphService');
 const { refreshReadinessIfInitialized } = require('./readinessService');
 const eventBus = require('./eventBus');
-
-const ML_BASE = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+const { mlUrl, mlHeaders } = require('../config/ml');
+const { traceAiOperation } = require('../instrumentation');
 
 function sanitizeQuestionForClient(q) {
   if (!q) return null;
@@ -130,35 +130,78 @@ function fallbackEvaluateResponse(question, selectedOptionIndex, answerText) {
   };
 }
 
-async function fetchAdaptiveQuestion(targetSkills, answeredHistory, currentDifficulty) {
+async function fetchAdaptiveQuestion(targetSkills, answeredHistory, currentDifficulty, { userId, sessionId } = {}) {
   try {
-    const res = await axios.post(
-      `${ML_BASE}/assessments/next-question`,
+    return await traceAiOperation(
       {
-        target_skills: targetSkills,
-        answered_history: answeredHistory,
-        current_difficulty: currentDifficulty
+        name: 'api.assessments.next_question',
+        feature: 'assessment',
+        userId: userId ? String(userId) : undefined,
+        sessionId: sessionId ? String(sessionId) : undefined,
+        input: {
+          targetSkillsCount: (targetSkills || []).length,
+          historyLength: (answeredHistory || []).length,
+          currentDifficulty
+        }
       },
-      { timeout: 5000 }
+      async (span) => {
+        const res = await axios.post(
+          mlUrl('/assessments/next-question'),
+          {
+            target_skills: targetSkills,
+            answered_history: answeredHistory,
+            current_difficulty: currentDifficulty
+          },
+          { timeout: 5000, headers: mlHeaders(userId, sessionId) }
+        );
+        span.update({
+          output: {
+            questionId: res.data?.questionId,
+            skill: res.data?.skill,
+            adaptedDifficulty: res.data?.adaptedDifficulty
+          }
+        });
+        return res.data;
+      }
     );
-    return res.data;
   } catch {
     return fallbackNextQuestion(targetSkills, answeredHistory, currentDifficulty);
   }
 }
 
-async function evaluateAnswerRemote(question, selectedOptionIndex, answerText) {
+async function evaluateAnswerRemote(question, selectedOptionIndex, answerText, { userId, sessionId } = {}) {
   try {
-    const res = await axios.post(
-      `${ML_BASE}/assessments/evaluate-answer`,
+    return await traceAiOperation(
       {
-        question,
-        selected_option_index: selectedOptionIndex,
-        answer_text: answerText
+        name: 'api.assessments.evaluate_answer',
+        feature: 'assessment',
+        userId: userId ? String(userId) : undefined,
+        sessionId: sessionId ? String(sessionId) : undefined,
+        input: {
+          questionId: question?.questionId,
+          skill: question?.skill,
+          taskType: question?.taskType
+        }
       },
-      { timeout: 5000 }
+      async (span) => {
+        const res = await axios.post(
+          mlUrl('/assessments/evaluate-answer'),
+          {
+            question,
+            selected_option_index: selectedOptionIndex,
+            answer_text: answerText
+          },
+          { timeout: 5000, headers: mlHeaders(userId, sessionId) }
+        );
+        span.update({
+          output: {
+            scoreRatio: res.data?.scoreRatio,
+            isCorrect: res.data?.isCorrect
+          }
+        });
+        return res.data;
+      }
     );
-    return res.data;
   } catch {
     return fallbackEvaluateResponse(question, selectedOptionIndex, answerText);
   }
@@ -247,7 +290,7 @@ async function startAssessmentSession(userId, { title = '', targetType = 'SKILLS
   const skillNames = resolvedSkills.map((s) => s.skillName);
   const clampedMax = Math.max(2, Math.min(12, Number(maxQuestions) || 6));
 
-  const firstQuestion = await fetchAdaptiveQuestion(skillNames, [], 'MEDIUM');
+  const firstQuestion = await fetchAdaptiveQuestion(skillNames, [], 'MEDIUM', { userId });
 
   const computedTitle = title.trim() || `Adaptive Check: ${skillNames.slice(0, 3).join(', ')}${skillNames.length > 3 ? '…' : ''}`;
 
@@ -329,7 +372,10 @@ async function submitAssessmentAnswer(userId, sessionId, { questionId, selectedO
     throw new Error('No pending question found in this session.');
   }
 
-  const evalResult = await evaluateAnswerRemote(targetQ.toObject(), selectedOptionIndex, answerText);
+  const evalResult = await evaluateAnswerRemote(targetQ.toObject(), selectedOptionIndex, answerText, {
+    userId,
+    sessionId: session._id
+  });
 
   targetQ.selectedOptionIndex = selectedOptionIndex;
   targetQ.userAnswer = String(answerText || '').trim();
@@ -374,7 +420,10 @@ async function submitAssessmentAnswer(userId, sessionId, { questionId, selectedO
       isCorrect: Boolean(q.evaluation?.isCorrect)
     }));
 
-    const nextQ = await fetchAdaptiveQuestion(skillNames, history, session.currentDifficulty);
+    const nextQ = await fetchAdaptiveQuestion(skillNames, history, session.currentDifficulty, {
+      userId,
+      sessionId: session._id
+    });
     session.currentDifficulty = nextQ.adaptedDifficulty || nextQ.difficulty || session.currentDifficulty;
     session.questions.push({
       questionId: nextQ.questionId,

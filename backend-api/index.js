@@ -1,4 +1,6 @@
 require('dotenv').config();
+const { initObservability, shutdownObservability } = require('./src/instrumentation');
+initObservability();
 const express = require('express');
 const morgan = require('morgan');
 const cors = require('cors');
@@ -112,3 +114,15 @@ app.use(errorHandler);
 server.listen(port, () => {
   console.log(`Backend API running on port ${port}`);
 });
+
+let shuttingDown = false;
+const handleShutdown = async () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  await shutdownObservability();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+};
+
+process.once('SIGTERM', handleShutdown);
+process.once('SIGINT', handleShutdown);

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
+const aiQuotaLimiter = require('../middleware/aiQuotaLimiter');
 const {
   getAssessmentRecommendations,
   startAssessmentSession,
@@ -43,7 +44,7 @@ router.get('/sessions/:id', auth, async (req, res, next) => {
   }
 });
 
-router.post('/sessions', auth, async (req, res, next) => {
+router.post('/sessions', auth, aiQuotaLimiter('ASSESSMENT', 10), async (req, res, next) => {
   try {
     const { title, targetType, targetKey, skills, maxQuestions } = req.body || {};
     const session = await startAssessmentSession(req.user._id, {

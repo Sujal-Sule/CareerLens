@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, File, UploadFile, Request
 from pydantic import BaseModel
 import shutil
@@ -23,8 +24,20 @@ from interview_engine import (
     generate_next_interview_turn,
     evaluate_interview_answer
 )
+from observability import (
+    extract_trace_context,
+    flush_langfuse,
+    trace_ai_call,
+)
 
-app = FastAPI(title="CareerLens Intelligence Engine")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    flush_langfuse()
+
+
+app = FastAPI(title="CareerLens Intelligence Engine", lifespan=lifespan)
 
 class ExtractedData(BaseModel):
     headline: Optional[str] = None
@@ -918,23 +931,54 @@ def get_skill_catalog():
     return get_catalog_summary()
 
 @app.post("/skills/normalize")
-def normalize_skills_endpoint(request: NormalizeSkillsRequest):
-    return {
-        "normalized": [normalize_skill(s) for s in request.skills]
-    }
+def normalize_skills_endpoint(request: NormalizeSkillsRequest, raw_request: Request):
+    ctx = extract_trace_context(raw_request)
+    with trace_ai_call(
+        name="ml.skills.normalize",
+        feature="skill-normalize",
+        model="careerlens-skill-catalog-v1",
+        user_id=ctx["user_id"],
+        session_id=ctx["session_id"],
+        input_data={"skillsCount": len(request.skills)},
+    ) as span:
+        result = {
+            "normalized": [normalize_skill(s) for s in request.skills]
+        }
+        span.set_output({"normalizedCount": len(result["normalized"])})
+        return result
 
 @app.post("/match/semantic")
-def semantic_match_endpoint(request: SemanticMatchRequest):
-    return evaluate_candidate_match(
-        request.candidate_skills,
-        request.requirements,
-        request.candidate_context_text or "",
-        request.candidate_graph,
-        request.opportunity_state
-    )
+def semantic_match_endpoint(request: SemanticMatchRequest, raw_request: Request):
+    ctx = extract_trace_context(raw_request)
+    with trace_ai_call(
+        name="ml.match.semantic",
+        feature="jd-match",
+        model="careerlens-semantic-matcher-v1",
+        user_id=ctx["user_id"],
+        session_id=ctx["session_id"],
+        input_data={
+            "candidateSkillsCount": len(request.candidate_skills),
+            "requirementsCount": len(request.requirements),
+            "hasGraph": request.candidate_graph is not None,
+        },
+    ) as span:
+        result = evaluate_candidate_match(
+            request.candidate_skills,
+            request.requirements,
+            request.candidate_context_text or "",
+            request.candidate_graph,
+            request.opportunity_state
+        )
+        span.set_output({
+            "overallScore": result.get("overallScore"),
+            "analysisState": result.get("analysisState"),
+            "summary": result.get("summary"),
+        })
+        return result
 
 @app.post("/extract/resume", response_model=ExtractedData)
-async def extract_resume(request: Optional[ExtractRequest] = None, file_path: str = None, document: Optional[UploadFile] = None):
+async def extract_resume(raw_request: Request, request: Optional[ExtractRequest] = None, file_path: str = None, document: Optional[UploadFile] = None):
+    ctx = extract_trace_context(raw_request)
     path_to_read = None
     temp_file_path = None
     body_file_path = request.file_path if request else None
@@ -953,27 +997,44 @@ async def extract_resume(request: Optional[ExtractRequest] = None, file_path: st
         return ExtractedData(headline="Failed to read file path", skills=[])
 
     try:
-        extracted_text = extract_text_from_any_file(path_to_read)
-        lines = [l.strip() for l in extracted_text.split('\n') if l.strip()]
+        file_ext = os.path.splitext(path_to_read)[1].lower() if path_to_read else ""
+        with trace_ai_call(
+            name="ml.extract.resume",
+            feature="resume-parse",
+            model="careerlens-resume-parser-v1",
+            user_id=ctx["user_id"],
+            session_id=ctx["session_id"],
+            input_data={"fileExt": file_ext, "hasUpload": bool(document and document.filename)},
+        ) as span:
+            extracted_text = extract_text_from_any_file(path_to_read)
+            lines = [l.strip() for l in extracted_text.split('\n') if l.strip()]
 
-        headline = extract_headline_text(extracted_text, lines)
-        norm_skills = extract_normalized_skills(extracted_text)
-        skills = [s["canonical"] for s in norm_skills]
-        target_roles = extract_target_roles(extracted_text, headline, skills)
-        education = extract_education_entries(extracted_text)
-        projects = extract_project_entries(extracted_text)
-        experience = extract_experience_entries(extracted_text)
+            headline = extract_headline_text(extracted_text, lines)
+            norm_skills = extract_normalized_skills(extracted_text)
+            skills = [s["canonical"] for s in norm_skills]
+            target_roles = extract_target_roles(extracted_text, headline, skills)
+            education = extract_education_entries(extracted_text)
+            projects = extract_project_entries(extracted_text)
+            experience = extract_experience_entries(extracted_text)
 
-        return ExtractedData(
-            headline=headline,
-            targetRoles=target_roles,
-            skills=skills,
-            normalizedSkills=norm_skills,
-            experience=experience,
-            education=education,
-            projects=projects,
-            raw_text=extracted_text[:1500]
-        )
+            span.set_output({
+                "textLength": len(extracted_text),
+                "skillsCount": len(skills),
+                "projectsCount": len(projects),
+                "experienceCount": len(experience),
+                "educationCount": len(education),
+            })
+
+            return ExtractedData(
+                headline=headline,
+                targetRoles=target_roles,
+                skills=skills,
+                normalizedSkills=norm_skills,
+                experience=experience,
+                education=education,
+                projects=projects,
+                raw_text=extracted_text[:1500]
+            )
     finally:
         if temp_file_path and os.path.exists(temp_file_path):
             try:
@@ -983,6 +1044,7 @@ async def extract_resume(request: Optional[ExtractRequest] = None, file_path: st
 
 @app.post("/extract/job-description", response_model=JDExtractedData)
 async def extract_job_description(request: Request):
+    ctx = extract_trace_context(request)
     content_type = request.headers.get("content-type", "")
     text_content = ""
     source_url = None
@@ -1031,7 +1093,21 @@ async def extract_job_description(request: Request):
         if not source_url and query_url:
             source_url = query_url
 
-        return extract_jd_entities(combined_text, source_url)
+        with trace_ai_call(
+            name="ml.extract.job_description",
+            feature="jd-extract",
+            model="careerlens-jd-extractor-v1",
+            user_id=ctx["user_id"],
+            session_id=ctx["session_id"],
+            input_data={"textLength": len(combined_text), "hasUrl": bool(source_url)},
+        ) as span:
+            result = extract_jd_entities(combined_text, source_url)
+            span.set_output({
+                "isValidJd": result.is_valid_jd,
+                "skillsCount": len(result.skills),
+                "requirementsCount": len(result.requirements),
+            })
+            return result
     finally:
         if temp_path and os.path.exists(temp_path):
             try:
@@ -1053,21 +1129,59 @@ class EvaluateAnswerRequest(BaseModel):
 
 
 @app.post("/assessments/next-question")
-def assessment_next_question(req: NextQuestionRequest):
-    return select_next_question(
-        target_skills=req.target_skills,
-        answered_history=req.answered_history,
-        current_difficulty=req.current_difficulty
-    )
+def assessment_next_question(req: NextQuestionRequest, raw_request: Request):
+    ctx = extract_trace_context(raw_request)
+    with trace_ai_call(
+        name="ml.assessments.next_question",
+        feature="assessment",
+        model="careerlens-adaptive-assessor-v1",
+        user_id=ctx["user_id"],
+        session_id=ctx["session_id"],
+        input_data={
+            "targetSkills": req.target_skills[:6],
+            "historyLength": len(req.answered_history),
+            "currentDifficulty": req.current_difficulty,
+        },
+    ) as span:
+        result = select_next_question(
+            target_skills=req.target_skills,
+            answered_history=req.answered_history,
+            current_difficulty=req.current_difficulty
+        )
+        span.set_output({
+            "questionId": result.get("questionId"),
+            "skill": result.get("skill"),
+            "adaptedDifficulty": result.get("adaptedDifficulty"),
+            "taskType": result.get("taskType"),
+        })
+        return result
 
 
 @app.post("/assessments/evaluate-answer")
-def assessment_evaluate_answer(req: EvaluateAnswerRequest):
-    return evaluate_response(
-        question=req.question,
-        selected_option_index=req.selected_option_index,
-        answer_text=req.answer_text
-    )
+def assessment_evaluate_answer(req: EvaluateAnswerRequest, raw_request: Request):
+    ctx = extract_trace_context(raw_request)
+    with trace_ai_call(
+        name="ml.assessments.evaluate_answer",
+        feature="assessment",
+        model="careerlens-adaptive-assessor-v1",
+        user_id=ctx["user_id"],
+        session_id=ctx["session_id"],
+        input_data={
+            "questionId": req.question.get("questionId"),
+            "skill": req.question.get("skill"),
+            "taskType": req.question.get("taskType"),
+        },
+    ) as span:
+        result = evaluate_response(
+            question=req.question,
+            selected_option_index=req.selected_option_index,
+            answer_text=req.answer_text
+        )
+        span.set_output({
+            "scoreRatio": result.get("scoreRatio"),
+            "isCorrect": result.get("isCorrect"),
+        })
+        return result
 
 
 class InterviewNextTurnRequest(BaseModel):
@@ -1087,22 +1201,59 @@ class InterviewEvaluateRequest(BaseModel):
 
 
 @app.post("/interviews/next-turn")
-def interview_next_turn(req: InterviewNextTurnRequest):
-    return generate_next_interview_turn(
-        target_role=req.target_role,
-        job_title=req.job_title,
-        company=req.company,
-        gaps=req.gaps,
-        student_projects=req.student_projects,
-        student_skills=req.student_skills,
-        turn_history=req.turn_history
-    )
+def interview_next_turn(req: InterviewNextTurnRequest, raw_request: Request):
+    ctx = extract_trace_context(raw_request)
+    with trace_ai_call(
+        name="ml.interviews.next_turn",
+        feature="interview",
+        model="careerlens-interview-engine-v1",
+        user_id=ctx["user_id"],
+        session_id=ctx["session_id"],
+        input_data={
+            "targetRole": req.target_role,
+            "turnHistoryCount": len(req.turn_history),
+            "gapsCount": len(req.gaps),
+        },
+    ) as span:
+        result = generate_next_interview_turn(
+            target_role=req.target_role,
+            job_title=req.job_title,
+            company=req.company,
+            gaps=req.gaps,
+            student_projects=req.student_projects,
+            student_skills=req.student_skills,
+            turn_history=req.turn_history
+        )
+        span.set_output({
+            "turnIndex": result.get("turnIndex"),
+            "turnType": result.get("turnType"),
+            "focusSkill": result.get("focusSkill"),
+        })
+        return result
 
 
 @app.post("/interviews/evaluate-answer")
-def interview_evaluate_answer(req: InterviewEvaluateRequest):
-    return evaluate_interview_answer(
-        turn=req.turn,
-        answer_text=req.answer_text,
-        project_context=req.project_context
-    )
+def interview_evaluate_answer(req: InterviewEvaluateRequest, raw_request: Request):
+    ctx = extract_trace_context(raw_request)
+    with trace_ai_call(
+        name="ml.interviews.evaluate_answer",
+        feature="interview",
+        model="careerlens-interview-engine-v1",
+        user_id=ctx["user_id"],
+        session_id=ctx["session_id"],
+        input_data={
+            "turnIndex": req.turn.get("turnIndex"),
+            "focusSkill": req.turn.get("focusSkill"),
+            "answerLength": len(req.answer_text or ""),
+        },
+    ) as span:
+        result = evaluate_interview_answer(
+            turn=req.turn,
+            answer_text=req.answer_text,
+            project_context=req.project_context
+        )
+        span.set_output({
+            "evaluationScore": result.get("evaluationScore"),
+            "criteriaScores": result.get("criteriaScores"),
+        })
+        return result

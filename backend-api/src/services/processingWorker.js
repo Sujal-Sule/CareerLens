@@ -3,7 +3,8 @@ const path = require('path');
 const { Worker } = require('bullmq');
 const connection = require('../config/redis').connection;
 const axios = require('axios');
-const { mlUrl } = require('../config/ml');
+const { mlUrl, mlHeaders } = require('../config/ml');
+const { traceAiOperation } = require('../instrumentation');
 const SourceDocument = require('../models/SourceDocument');
 const { refreshReadinessIfInitialized } = require('./readinessService');
 const eventBus = require('./eventBus');
@@ -39,7 +40,29 @@ const processingWorker = new Worker('processing-queue', async job => {
       const path = require('path');
       const absolutePath = path.resolve(__dirname, '../../', fileUrl);
 
-      const response = await axios.post(mlUrl(`/extract/resume?file_path=${encodeURIComponent(absolutePath)}`));
+      const response = await traceAiOperation(
+        {
+          name: 'api.resume.extract',
+          feature: 'resume-parse',
+          userId: String(userId),
+          sessionId: String(documentId),
+          input: { documentId: String(documentId), fileName: sourceDoc.fileName }
+        },
+        async (span) => {
+          const res = await axios.post(
+            mlUrl(`/extract/resume?file_path=${encodeURIComponent(absolutePath)}`),
+            null,
+            { headers: mlHeaders(userId, documentId) }
+          );
+          span.update({
+            output: {
+              skillsCount: (res.data?.skills || []).length,
+              projectsCount: (res.data?.projects || []).length
+            }
+          });
+          return res;
+        }
+      );
       const extractedData = response.data;
 
       await SourceDocument.findByIdAndUpdate(documentId, {
@@ -278,7 +301,28 @@ const processingWorker = new Worker('processing-queue', async job => {
         mlPayload.file_path = path.resolve(__dirname, '../../', filePath);
       }
 
-      const response = await axios.post(mlUrl('/extract/job-description'), mlPayload);
+      const response = await traceAiOperation(
+        {
+          name: 'api.jd.extract',
+          feature: 'jd-extract',
+          userId: String(userId),
+          sessionId: String(opportunityId),
+          input: { opportunityId: String(opportunityId), textLength: mlPayload.text.length, hasFile: Boolean(mlPayload.file_path) }
+        },
+        async (span) => {
+          const res = await axios.post(mlUrl('/extract/job-description'), mlPayload, {
+            headers: mlHeaders(userId, opportunityId)
+          });
+          span.update({
+            output: {
+              isValidJd: Boolean(res.data?.is_valid_jd),
+              skillsCount: (res.data?.skills || []).length,
+              requirementsCount: (res.data?.requirements || []).length
+            }
+          });
+          return res;
+        }
+      );
       const jdData = response.data;
 
       if (!jdData.is_valid_jd) {
