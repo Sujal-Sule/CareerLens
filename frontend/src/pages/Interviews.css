@@ -226,13 +226,24 @@
   min-width: 0;
 }
 
+.ws-page .cl-select.iv-control-select,
 .iv-control-select {
   height: 40px;
   min-height: 40px;
-  padding-block: 0;
+  min-block-size: 40px;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 38px;
+  box-sizing: border-box;
+  align-items: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ws-page .cl-select.iv-control-select option,
+.iv-control-select option {
+  line-height: 1.4;
 }
 
 .iv-voice-row .iv-control-select {
@@ -241,8 +252,15 @@
 }
 
 .iv-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 40px;
   min-height: 40px;
+  min-block-size: 40px;
+  padding-top: 0;
+  padding-bottom: 0;
+  box-sizing: border-box;
   flex-shrink: 0;
   white-space: nowrap;
 }
