@@ -4201,6 +4201,12 @@ body:has(.slim-sidebar.expanded) .cl-notif-drawer {
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 240px);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.cl-kanban-column.is-drag-over {
+  border-color: var(--accent-status);
+  box-shadow: inset 0 0 0 1px var(--accent-status), 0 0 14px color-mix(in srgb, var(--accent-status) 20%, transparent);
 }
 
 .cl-kanban-column-head {
@@ -4264,7 +4270,16 @@ body:has(.slim-sidebar.expanded) .cl-notif-drawer {
   gap: 5px;
   box-shadow: 0 1px 4px var(--shadow-xs-color);
   min-inline-size: 0;
-  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  cursor: grab;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.cl-kanban-card:active {
+  cursor: grabbing;
+}
+
+.cl-kanban-card.is-dragging {
+  opacity: 0.45;
 }
 
 .cl-kanban-card:hover {

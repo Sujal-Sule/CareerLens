@@ -11,6 +11,7 @@ const { refreshReadinessIfInitialized } = require('./readinessService');
 const eventBus = require('./eventBus');
 const { mlUrl, mlHeaders } = require('../config/ml');
 const { traceAiOperation } = require('../instrumentation');
+const { promoteSavedOpportunityToPreparing } = require('./opportunityTransitionHelper');
 
 function serializeSession(session) {
   const obj = session.toObject ? session.toObject() : { ...session };
@@ -164,7 +165,7 @@ function fallbackEvaluateAnswer(turn, answerText) {
   };
 }
 
-async function fetchNextTurnRemote(ctx, turnHistory, { userId, sessionId } = {}) {
+async function fetchNextTurnRemote(ctx, turnHistory, { userId, sessionId, languageMode = 'MULTILINGUAL' } = {}) {
   try {
     return await traceAiOperation(
       {
@@ -174,7 +175,8 @@ async function fetchNextTurnRemote(ctx, turnHistory, { userId, sessionId } = {})
         sessionId: sessionId ? String(sessionId) : undefined,
         input: {
           targetRole: ctx.targetRole,
-          turnHistoryCount: (turnHistory || []).length
+          turnHistoryCount: (turnHistory || []).length,
+          languageMode
         }
       },
       async (span) => {
@@ -187,7 +189,8 @@ async function fetchNextTurnRemote(ctx, turnHistory, { userId, sessionId } = {})
             gaps: ctx.gaps,
             student_projects: ctx.studentProjects,
             student_skills: ctx.studentSkills,
-            turn_history: turnHistory
+            turn_history: turnHistory,
+            language_mode: languageMode
           },
           { timeout: 5000, headers: mlHeaders(userId, sessionId) }
         );
@@ -206,7 +209,7 @@ async function fetchNextTurnRemote(ctx, turnHistory, { userId, sessionId } = {})
   }
 }
 
-async function evaluateTurnRemote(turn, answerText, projectContext, { userId, sessionId } = {}) {
+async function evaluateTurnRemote(turn, answerText, projectContext, { userId, sessionId, languageMode = 'MULTILINGUAL' } = {}) {
   try {
     return await traceAiOperation(
       {
@@ -217,7 +220,8 @@ async function evaluateTurnRemote(turn, answerText, projectContext, { userId, se
         input: {
           turnIndex: turn?.turnIndex,
           focusSkill: turn?.focusSkill,
-          answerLength: String(answerText || '').length
+          answerLength: String(answerText || '').length,
+          languageMode
         }
       },
       async (span) => {
@@ -226,7 +230,8 @@ async function evaluateTurnRemote(turn, answerText, projectContext, { userId, se
           {
             turn,
             answer_text: answerText,
-            project_context: projectContext || null
+            project_context: projectContext || null,
+            language_mode: languageMode
           },
           { timeout: 5000, headers: mlHeaders(userId, sessionId) }
         );
@@ -275,10 +280,11 @@ async function startInterviewSession(userId, {
   languageMode = 'MULTILINGUAL',
   liveModel = 'models/gemini-3.8-live'
 } = {}) {
+  const resolvedLang = ['MULTILINGUAL', 'ENGLISH', 'HINDI'].includes(languageMode) ? languageMode : 'MULTILINGUAL';
   const ctx = await gatherStudentInterviewContext(userId, { targetType, targetKey, targetRole });
   const clampedTurns = Math.max(2, Math.min(8, Number(maxTurns) || 5));
 
-  const firstTurn = await fetchNextTurnRemote(ctx, [], { userId });
+  const firstTurn = await fetchNextTurnRemote(ctx, [], { userId, languageMode: resolvedLang });
   const sessionTitle = ctx.jobTitle
     ? `Interview Prep: ${ctx.jobTitle}${ctx.company ? ` (${ctx.company})` : ''}`
     : `Interview Prep: ${ctx.targetRole}`;
@@ -293,7 +299,7 @@ async function startInterviewSession(userId, {
     company: ctx.company,
     mode: mode === 'TEXT' ? 'TEXT' : 'VOICE',
     voiceName: String(voiceName || 'Aoede'),
-    languageMode: ['MULTILINGUAL', 'ENGLISH', 'HINDI'].includes(languageMode) ? languageMode : 'MULTILINGUAL',
+    languageMode: resolvedLang,
     liveModel: String(liveModel || 'models/gemini-3.8-live'),
     contextSnapshot: {
       projectsUsed: ctx.studentProjects.map((p) => p.title),
@@ -304,6 +310,12 @@ async function startInterviewSession(userId, {
     maxTurns: clampedTurns,
     turns: [firstTurn],
     startedAt: new Date()
+  });
+
+  await promoteSavedOpportunityToPreparing(userId, {
+    targetType,
+    targetKey,
+    triggerLabel: 'interview/assessment'
   });
 
   return serializeSession(session);
@@ -430,7 +442,8 @@ async function submitInterviewTurn(userId, sessionId, { turnIndex, answerText = 
   const matchingProj = ctx.studentProjects.find((p) => p.title === targetTurn.projectTitle) || null;
   const evalResult = await evaluateTurnRemote(targetTurn.toObject(), answerText, matchingProj, {
     userId,
-    sessionId: session._id
+    sessionId: session._id,
+    languageMode: session.languageMode || 'MULTILINGUAL'
   });
 
   targetTurn.userAnswer = String(answerText || '').trim();
@@ -458,7 +471,8 @@ async function submitInterviewTurn(userId, sessionId, { turnIndex, answerText = 
     }));
     const nextTurn = await fetchNextTurnRemote(ctx, historyPayload, {
       userId,
-      sessionId: session._id
+      sessionId: session._id,
+      languageMode: session.languageMode || 'MULTILINGUAL'
     });
     session.turns.push(nextTurn);
     const { skillBreakdown } = buildInterviewSummary(session.turns);
@@ -543,7 +557,8 @@ async function completeVoiceSession(userId, sessionId, exchanges = []) {
 
     const evalResult = await evaluateTurnRemote(turnSeed, String(ex.userAnswer), matchedProj, {
       userId,
-      sessionId: session._id
+      sessionId: session._id,
+      languageMode: session.languageMode || 'MULTILINGUAL'
     });
     evaluatedTurns.push({
       ...turnSeed,

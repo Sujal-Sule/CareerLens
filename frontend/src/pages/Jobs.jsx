@@ -72,8 +72,8 @@ const Jobs = () => {
   initialQueryParams.set('archived', showArchived ? 'true' : 'false');
   initialQueryParams.set('sortBy', sortBy);
   initialQueryParams.set('order', order);
-  initialQueryParams.set('page', String(page));
-  initialQueryParams.set('limit', '20');
+  initialQueryParams.set('page', viewMode === 'board' ? '1' : String(page));
+  initialQueryParams.set('limit', viewMode === 'board' ? '100' : '20');
   const queryKey = `jobs:${initialQueryParams.toString()}`;
   const cachedInbox = getWorkspaceCache(queryKey, token)?.data || null;
 
@@ -88,6 +88,8 @@ const Jobs = () => {
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [draggedJobId, setDraggedJobId] = useState(null);
+  const [dragOverStage, setDragOverStage] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -167,17 +169,24 @@ const Jobs = () => {
   }, [fetchInbox]);
 
   const handleStatusChange = async (oppId, nextStatus) => {
+    const prevOpps = opportunities;
+    setOpportunities((curr) =>
+      curr.map((item) => (String(item._id) === String(oppId) ? { ...item, status: nextStatus } : item))
+    );
     try {
       const res = await fetch(`${API_BASE}/api/opportunities/${oppId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ status: nextStatus })
       });
-      if (res.ok) {
-        invalidateWorkspaceCache(['dashboard', 'jobs:', `jobDetail:${oppId}`]);
-        await fetchInbox();
+      if (!res.ok) {
+        setOpportunities(prevOpps);
+        return;
       }
+      invalidateWorkspaceCache(['dashboard', 'jobs:', `jobDetail:${oppId}`]);
+      await fetchInbox();
     } catch (err) {
+      setOpportunities(prevOpps);
       console.error(err);
     }
   };
@@ -597,13 +606,40 @@ const Jobs = () => {
       ) : viewMode === 'board' ? (
         <div className="cl-kanban-board">
           {LIFECYCLE_STAGES.map((stage) => {
-            const columnOpps = opportunities.filter((o) => {
-              const normStatus = o.status === 'INTERVIEWING' ? 'INTERVIEW' : (o.status === 'ANALYZING' || o.status === 'MATCHED') ? 'SAVED' : o.status;
-              return (normStatus || 'SAVED') === stage.id;
-            });
+            const normalizeBoardStatus = (statusVal) => {
+              if (statusVal === 'INTERVIEWING') return 'INTERVIEW';
+              if (statusVal === 'ANALYZING' || statusVal === 'MATCHED' || statusVal === 'DISCOVERED') return 'SAVED';
+              return statusVal || 'SAVED';
+            };
+            const columnOpps = opportunities.filter((o) => normalizeBoardStatus(o.status) === stage.id);
 
             return (
-              <div key={stage.id} className="cl-kanban-column">
+              <div
+                key={stage.id}
+                className={`cl-kanban-column ${dragOverStage === stage.id ? 'is-drag-over' : ''}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (dragOverStage !== stage.id) {
+                    setDragOverStage(stage.id);
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    setDragOverStage((prev) => (prev === stage.id ? '' : prev));
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const droppedId = e.dataTransfer.getData('text/plain') || draggedJobId;
+                  setDragOverStage('');
+                  setDraggedJobId(null);
+                  if (!droppedId) return;
+                  const droppedOpp = opportunities.find((item) => String(item._id) === String(droppedId));
+                  if (droppedOpp && normalizeBoardStatus(droppedOpp.status) !== stage.id) {
+                    handleStatusChange(droppedId, stage.id);
+                  }
+                }}
+              >
                 <div className="cl-kanban-column-head">
                   <div className="cl-kanban-column-title">
                     <span className="cl-kanban-stage-dot" style={{ background: stage.color }} />
@@ -618,8 +654,22 @@ const Jobs = () => {
                   ) : (
                     columnOpps.map((opp) => {
                       const matchDisplay = getMatchDisplay(opp);
+                      const isDraggingCard = String(draggedJobId) === String(opp._id);
                       return (
-                        <div key={opp._id} className="cl-kanban-card">
+                        <div
+                          key={opp._id}
+                          draggable
+                          onDragStart={(e) => {
+                            setDraggedJobId(opp._id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', String(opp._id));
+                          }}
+                          onDragEnd={() => {
+                            setDraggedJobId(null);
+                            setDragOverStage('');
+                          }}
+                          className={`cl-kanban-card ${isDraggingCard ? 'is-dragging' : ''}`}
+                        >
                           <div className="cl-kanban-card-top">
                             <div style={{ flex: 1, minInlineSize: 0 }}>
                               <Link to={`/jobs/${opp._id}`} className="cl-kanban-card-title">

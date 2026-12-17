@@ -11,10 +11,21 @@ const {
   getInterviewSession,
   abandonInterviewSession
 } = require('../services/interviewService');
-const { getLiveCapabilities } = require('../services/geminiLiveService');
+const { getLiveCapabilities, generateOrGetVoicePreview } = require('../services/geminiLiveService');
 
 router.get('/live-config', auth, (req, res) => {
   res.json({ success: true, ...getLiveCapabilities() });
+});
+
+router.get('/voices/:voiceName/preview', auth, async (req, res) => {
+  try {
+    const wavBuffer = await generateOrGetVoicePreview(req.params.voiceName);
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.send(wavBuffer);
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message || 'Voice preview failed.' });
+  }
 });
 
 router.get('/context', auth, async (req, res, next) => {

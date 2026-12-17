@@ -10,6 +10,7 @@ const { refreshReadinessIfInitialized } = require('./readinessService');
 const eventBus = require('./eventBus');
 const { mlUrl, mlHeaders } = require('../config/ml');
 const { traceAiOperation } = require('../instrumentation');
+const { promoteSavedOpportunityToPreparing } = require('./opportunityTransitionHelper');
 
 function sanitizeQuestionForClient(q) {
   if (!q) return null;
@@ -318,6 +319,12 @@ async function startAssessmentSession(userId, { title = '', targetType = 'SKILLS
       explanation: firstQuestion.explanation || ''
     }],
     startedAt: new Date()
+  });
+
+  await promoteSavedOpportunityToPreparing(userId, {
+    targetType,
+    targetKey,
+    triggerLabel: 'interview/assessment'
   });
 
   return serializeSession(session);

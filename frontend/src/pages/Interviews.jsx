@@ -111,6 +111,7 @@ const Interviews = () => {
   const [liveMessages, setLiveMessages] = useState([]);
   const [sideNoteText, setSideNoteText] = useState('');
   const [gradingVoice, setGradingVoice] = useState(false);
+  const [previewState, setPreviewState] = useState({ voice: '', status: 'idle' });
 
   const wsRef = useRef(null);
   const playerRef = useRef(null);
@@ -120,6 +121,19 @@ const Interviews = () => {
   const exchangesRef = useRef([]);
   const lastAiPromptRef = useRef('');
   const feedEndRef = useRef(null);
+  const previewAudioRef = useRef(null);
+  const previewUrlsRef = useRef(new Map());
+
+  const stopVoicePreview = useCallback(() => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.onended = null;
+      previewAudioRef.current.onerror = null;
+      previewAudioRef.current.pause();
+      previewAudioRef.current.currentTime = 0;
+      previewAudioRef.current = null;
+    }
+    setPreviewState({ voice: '', status: 'idle' });
+  }, []);
 
   const teardownLiveCall = useCallback(async () => {
     try {
@@ -143,10 +157,16 @@ const Interviews = () => {
   }, []);
 
   useEffect(() => {
+    const cachedUrls = previewUrlsRef.current;
     return () => {
+      stopVoicePreview();
+      for (const blobUrl of cachedUrls.values()) {
+        URL.revokeObjectURL(blobUrl);
+      }
+      cachedUrls.clear();
       teardownLiveCall();
     };
-  }, [teardownLiveCall]);
+  }, [stopVoicePreview, teardownLiveCall]);
 
   useEffect(() => {
     if (liveState === 'idle') return undefined;
@@ -376,7 +396,56 @@ const Interviews = () => {
     };
   };
 
+  const handleToggleVoicePreview = async () => {
+    if (previewState.status === 'playing' && previewState.voice === voiceName) {
+      stopVoicePreview();
+      return;
+    }
+
+    stopVoicePreview();
+    setError('');
+    setPreviewState({ voice: voiceName, status: 'loading' });
+
+    try {
+      let blobUrl = previewUrlsRef.current.get(voiceName);
+      if (!blobUrl) {
+        const res = await fetch(`${API_BASE}/api/interviews/voices/${encodeURIComponent(voiceName)}/preview`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Could not load voice preview.');
+        }
+        const blob = await res.blob();
+        blobUrl = URL.createObjectURL(blob);
+        previewUrlsRef.current.set(voiceName, blobUrl);
+      }
+
+      const audio = new Audio(blobUrl);
+      previewAudioRef.current = audio;
+      audio.onended = () => {
+        if (previewAudioRef.current === audio) {
+          previewAudioRef.current = null;
+          setPreviewState({ voice: '', status: 'idle' });
+        }
+      };
+      audio.onerror = () => {
+        if (previewAudioRef.current === audio) {
+          previewAudioRef.current = null;
+          setPreviewState({ voice: '', status: 'idle' });
+        }
+        setError('Could not play voice preview audio.');
+      };
+      setPreviewState({ voice: voiceName, status: 'playing' });
+      await audio.play();
+    } catch (err) {
+      stopVoicePreview();
+      setError(err.message || 'Voice preview failed.');
+    }
+  };
+
   const handleStartSession = async () => {
+    stopVoicePreview();
     setStarting(true);
     setError('');
     setAnswerText('');
@@ -685,72 +754,103 @@ const Interviews = () => {
                 </button>
               </div>
 
-              {interviewMode === 'VOICE' && (
-                <div className="ws-subsurface" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
-                  <div>
-                    <label htmlFor="iv-lang" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                      <Globe size={12} aria-hidden="true" /> Spoken Language
-                    </label>
-                    <select
-                      id="iv-lang"
-                      className="cl-select"
-                      value={languageMode}
-                      onChange={(e) => setLanguageMode(e.target.value)}
-                    >
-                      {liveConfig.languages.map((l) => (
-                        <option key={l.id} value={l.id}>{l.label}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="iv-voice" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                      <Volume2 size={12} aria-hidden="true" /> Interviewer Voice (Gemini Live)
-                    </label>
-                    <select
-                      id="iv-voice"
-                      className="cl-select"
-                      value={voiceName}
-                      onChange={(e) => setVoiceName(e.target.value)}
-                    >
-                      {liveConfig.voices.map((v) => (
-                        <option key={v.id} value={v.id}>{v.label}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="iv-model" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                      Gemini Live Model
-                    </label>
-                    <select
-                      id="iv-model"
-                      className="cl-select"
-                      value={liveModel}
-                      onChange={(e) => setLiveModel(e.target.value)}
-                    >
-                      {liveConfig.models.map((m) => (
-                        <option key={m.id} value={m.id}>{m.label}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="iv-turn-ctrl" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                      Turn Timing (Filler Pauses)
-                    </label>
-                    <select
-                      id="iv-turn-ctrl"
-                      className="cl-select"
-                      value={turnControl}
-                      onChange={(e) => setTurnControl(e.target.value)}
-                    >
-                      <option value="manual">Done Speaking Button (Ignores &quot;umm / ahh&quot; pauses)</option>
-                      <option value="auto">Auto Pause Detection (1.8s silence)</option>
-                    </select>
-                  </div>
+              <div className="ws-subsurface" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label htmlFor="iv-language" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <Globe size={12} aria-hidden="true" /> Spoken / Practice Language
+                  </label>
+                  <select
+                    id="iv-language"
+                    className="cl-select"
+                    value={languageMode}
+                    onChange={(e) => setLanguageMode(e.target.value)}
+                  >
+                    {liveConfig.languages.map((l) => (
+                      <option key={l.id} value={l.id}>{l.label}</option>
+                    ))}
+                  </select>
                 </div>
-              )}
+
+                {interviewMode === 'VOICE' && (
+                  <>
+                    <div>
+                      <label htmlFor="iv-voice" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                        <Volume2 size={12} aria-hidden="true" /> Interviewer Voice (Gemini Live)
+                      </label>
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                        <select
+                          id="iv-voice"
+                          className="cl-select"
+                          style={{ flex: 1, minWidth: 0 }}
+                          value={voiceName}
+                          onChange={(e) => {
+                            stopVoicePreview();
+                            setVoiceName(e.target.value);
+                          }}
+                        >
+                          {liveConfig.voices.map((v) => (
+                            <option key={v.id} value={v.id}>{v.label}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={handleToggleVoicePreview}
+                          disabled={previewState.status === 'loading'}
+                          className="cl-btn cl-btn-sm cl-btn-secondary"
+                          title={previewState.status === 'playing' ? 'Stop voice preview' : `Preview ${voiceName}`}
+                          aria-label={previewState.status === 'playing' ? `Stop ${voiceName} preview` : `Preview ${voiceName} voice`}
+                        >
+                          {previewState.status === 'loading' && previewState.voice === voiceName ? (
+                            <Loader2 size={13} className="cl-spin" aria-hidden="true" />
+                          ) : previewState.status === 'playing' && previewState.voice === voiceName ? (
+                            <Square size={12} aria-hidden="true" />
+                          ) : (
+                            <Play size={13} aria-hidden="true" />
+                          )}
+                          <span>
+                            {previewState.status === 'loading' && previewState.voice === voiceName
+                              ? 'Loading'
+                              : previewState.status === 'playing' && previewState.voice === voiceName
+                                ? 'Stop'
+                                : 'Preview'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="iv-model" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                        Gemini Live Model
+                      </label>
+                      <select
+                        id="iv-model"
+                        className="cl-select"
+                        value={liveModel}
+                        onChange={(e) => setLiveModel(e.target.value)}
+                      >
+                        {liveConfig.models.map((m) => (
+                          <option key={m.id} value={m.id}>{m.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="iv-turn-ctrl" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                        Turn Timing (Filler Pauses)
+                      </label>
+                      <select
+                        id="iv-turn-ctrl"
+                        className="cl-select"
+                        value={turnControl}
+                        onChange={(e) => setTurnControl(e.target.value)}
+                      >
+                        <option value="manual">Done Speaking Button (Ignores &quot;umm / ahh&quot; pauses)</option>
+                        <option value="auto">Auto Pause Detection (1.8s silence)</option>
+                      </select>
+                    </div>
+                  </>
+                )}
+              </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
                 <div>

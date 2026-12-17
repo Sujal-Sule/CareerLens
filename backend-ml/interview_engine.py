@@ -13,10 +13,27 @@ def _extract_snippet(text: str, max_words: int = 12) -> str:
     return " ".join(words[:max_words]) + "…"
 
 
+_HINGLISH_CUES = {
+    "banaya", "kiya", "kar", "raha", "rahe", "rhi", "hai", "hain", "tha", "the",
+    "kyunki", "kyuki", "isliye", "islie", "lekin", "pehle", "phir", "baad", "matlab",
+    "maine", "humne", "mera", "hamara", "isme", "usme", "iske", "fayda", "dikkat",
+    "kya", "kaise", "kyu", "nahi", "nhi", "wala", "wali", "wale", "samjhao"
+}
+
+
+def _has_hinglish_cues(text: str) -> bool:
+    clean_text = str(text or "")
+    if re.search(r"[\u0900-\u097F]", clean_text):
+        return True
+    tokens = set(re.findall(r"[a-zA-Z]+", clean_text.lower()))
+    return len(tokens.intersection(_HINGLISH_CUES)) >= 1
+
+
 def evaluate_interview_answer(
     turn: Dict[str, Any],
     answer_text: str = "",
-    project_context: Optional[Dict[str, Any]] = None
+    project_context: Optional[Dict[str, Any]] = None,
+    language_mode: str = "MULTILINGUAL"
 ) -> Dict[str, Any]:
     text = str(answer_text or "").strip()
     low = text.lower()
@@ -37,8 +54,12 @@ def evaluate_interview_answer(
         tech_hits += 2
     tech_score = min(100, int((min(tech_hits, 6) / 6) * 75 + min(word_count, 50) * 0.5))
 
-    # Criterion 2: Concrete Evidence & Project Grounding
-    grounding_markers = ["built", "implemented", "used", "created", "designed", "in my", "project", "we", "i ", "handled", "debugged", "measured", "deployed"]
+    grounding_markers = [
+        "built", "implemented", "used", "created", "designed", "in my", "project", "we", "i ",
+        "handled", "debugged", "measured", "deployed", "banaya", "kiya", "use kiya",
+        "handle kiya", "likha", "lagaya", "maine", "humne", "mera", "hamara", "iske andar",
+        "project me"
+    ]
     grounding_hits = sum(1 for kw in grounding_markers if kw in low)
     if project_title and any(tok in low for tok in project_title.lower().split() if len(tok) > 3):
         grounding_hits += 2
@@ -46,17 +67,21 @@ def evaluate_interview_answer(
         grounding_hits += 1
     grounding_score = min(100, int((min(grounding_hits, 5) / 5) * 80 + min(word_count, 40) * 0.5))
 
-    # Criterion 3: Trade-offs, Failure Modes & Edge Cases
     tradeoff_markers = [
         "trade-off", "tradeoff", "instead", "because", "alternative", "pros", "cons",
         "edge case", "fail", "error", "retry", "timeout", "fallback", "bottleneck",
-        "scale", "security", "sanitize", "race condition", "limit"
+        "scale", "security", "sanitize", "race condition", "limit", "kyunki", "kyuki",
+        "lekin", "par", "magar", "fayda", "nuksan", "dikkat", "issue", "problem",
+        "solution", "optimize", "behtar", "slow", "fast", "crash"
     ]
     tradeoff_hits = sum(1 for kw in tradeoff_markers if kw in low)
     tradeoff_score = min(100, int((min(tradeoff_hits, 4) / 4) * 85 + (15 if word_count >= 35 else 0)))
 
-    # Criterion 4: Clarity & Structure (STAR / Causal Flow)
-    structure_markers = ["first", "then", "because", "therefore", "result", "outcome", "so that", "finally", "impact", "reduced", "improved"]
+    structure_markers = [
+        "first", "then", "because", "therefore", "result", "outcome", "so that",
+        "finally", "impact", "reduced", "improved", "pehle", "phir", "uske baad",
+        "isliye", "islie", "matlab", "jaise", "ant me", "result me"
+    ]
     structure_hits = sum(1 for kw in structure_markers if kw in low)
     sentence_count = max(1, len([s for s in re.split(r"[.!?]+", text) if s.strip()]))
     clarity_score = min(100, int((min(word_count, 55) / 55) * 55 + min(structure_hits, 3) * 10 + min(sentence_count, 3) * 5))
@@ -121,7 +146,8 @@ def generate_next_interview_turn(
     gaps: Optional[List[str]] = None,
     student_projects: Optional[List[Dict[str, Any]]] = None,
     student_skills: Optional[List[str]] = None,
-    turn_history: Optional[List[Dict[str, Any]]] = None
+    turn_history: Optional[List[Dict[str, Any]]] = None,
+    language_mode: str = "MULTILINGUAL"
 ) -> Dict[str, Any]:
     gaps = [g for g in (gaps or []) if _clean(g)]
     projects = [p for p in (student_projects or []) if _clean(p.get("title"))]
@@ -134,25 +160,31 @@ def generate_next_interview_turn(
 
     asked_projects = {h.get("projectTitle") for h in history if h.get("projectTitle")}
     asked_skills = {h.get("focusSkill") for h in history if h.get("focusSkill")}
+    last_answer = _clean(history[-1].get("userAnswer") or "") if history else ""
+    use_hinglish = language_mode == "HINDI" or (
+        language_mode == "MULTILINGUAL" and _has_hinglish_cues(last_answer)
+    )
 
-    # Turn 1: Always personalize to the student's strongest/most relevant real project
     if turn_index == 1 and projects:
         proj = projects[0]
         techs = ", ".join((proj.get("technologies") or [])[:4]) or role_label
         primary_skill = (proj.get("technologies") or [skills[0] if skills else role_label])[0]
+        prompt = (
+            f"{role_label}{company_ctx} role ke liye apne project \"{proj['title']}\" ({techs}) ke baare me aaram se bataiye. "
+            f"Isme sabse tricky architecture ya data-flow problem kaunsi aayi aur aapne woh approach kyun choose ki?"
+            if use_hinglish else
+            f"For your target role ({role_label}{company_ctx}), walk me through your project \"{proj['title']}\" ({techs}). "
+            f"What was the hardest architectural or data-flow problem you solved, and why did you choose that approach?"
+        )
         return {
             "turnIndex": turn_index,
             "turnType": "PROJECT_DEEP_DIVE",
             "focusSkill": primary_skill,
             "projectTitle": proj["title"],
-            "prompt": (
-                f"For your target role ({role_label}{company_ctx}), walk me through your project \"{proj['title']}\" ({techs}). "
-                f"What was the hardest architectural or data-flow problem you solved, and why did you choose that approach?"
-            ),
+            "prompt": prompt,
             "criteriaFocus": ["Technical Depth", "Project Evidence Grounding", "Trade-offs & Edge Cases"]
         }
 
-    # Dynamic Follow-Up: Inspect previous answer and drill into what the student said OR missed
     if history:
         prev = history[-1]
         prev_type = prev.get("turnType")
@@ -162,90 +194,108 @@ def generate_next_interview_turn(
         prev_skill = prev.get("focusSkill") or role_label
         prev_project = prev.get("projectTitle") or ""
 
-        # Ask a targeted follow-up if the previous turn wasn't already a follow-up and had thin trade-offs/depth or rich answer to probe
         if prev_type != "FOLLOW_UP" and prev_answer:
             snippet = _extract_snippet(prev_answer, 10)
             if criteria.get("tradeoffsAndEdgeCases", 100) < 65:
+                prompt = (
+                    f"Aapke answer (\"{snippet}\") par ek follow-up: "
+                    f"Agar traffic 10x badh jaye ya koi API call beech me fail ho jaye, toh is {prev_skill} design me sabse pehle kya break hoga aur aap ise kaise handle karenge?"
+                    if use_hinglish else
+                    f"Follow-up on your response (\"{snippet}\"): "
+                    f"Suppose traffic increases 10x or a downstream call fails midway—what breaks first in that {prev_skill} design, and how would you mitigate it?"
+                )
                 return {
                     "turnIndex": turn_index,
                     "turnType": "FOLLOW_UP",
                     "focusSkill": prev_skill,
                     "projectTitle": prev_project,
-                    "prompt": (
-                        f"Follow-up on your response (\"{snippet}\"): "
-                        f"Suppose traffic increases 10x or a downstream call fails midway—what breaks first in that {prev_skill} design, and how would you mitigate it?"
-                    ),
+                    "prompt": prompt,
                     "criteriaFocus": ["Failure Modes", "Scalability & Edge Cases", "Technical Depth"]
                 }
             if criteria.get("evidenceGrounding", 100) < 65:
+                prompt = (
+                    f"\"{snippet}\" ke aage bataiye: Kya aap {prev_skill} se ek concrete example de sakte hain — jaise koi exact API contract, schema, ya bug jo aapne khud debug kiya ho?"
+                    if use_hinglish else
+                    f"Following up on \"{snippet}\": Can you give a concrete example—an exact API contract, schema, or bug you debugged in {prev_skill}—to prove how it behaved in practice?"
+                )
                 return {
                     "turnIndex": turn_index,
                     "turnType": "FOLLOW_UP",
                     "focusSkill": prev_skill,
                     "projectTitle": prev_project,
-                    "prompt": (
-                        f"Following up on \"{snippet}\": Can you give a concrete example—an exact API contract, schema, or bug you debugged in {prev_skill}—to prove how it behaved in practice?"
-                    ),
+                    "prompt": prompt,
                     "criteriaFocus": ["Concrete Implementation Evidence", "Verification"]
                 }
 
-    # Probe an unasked Gap skill prioritized for the target role/job
     unasked_gaps = [g for g in gaps if g not in asked_skills]
     if unasked_gaps:
         gap_skill = unasked_gaps[0]
+        prompt = (
+            f"Is {role_label}{company_ctx} track me {gap_skill} important hai, jisme aapki profile par abhi kam verified evidence hai. "
+            f"Aap {gap_skill} use karke ek production feature kaise design ya debug karenge, ya aapki kaunsi existing skill yahan transfer hoti hai?"
+            if use_hinglish else
+            f"This {role_label}{company_ctx} track highlights {gap_skill}, where your profile currently has limited verified evidence. "
+            f"How would you design or debug a production feature using {gap_skill}, or how does your closest existing skill transfer?"
+        )
         return {
             "turnIndex": turn_index,
             "turnType": "GAP_PROBE",
             "focusSkill": gap_skill,
             "projectTitle": "",
-            "prompt": (
-                f"This {role_label}{company_ctx} track highlights {gap_skill}, where your profile currently has limited verified evidence. "
-                f"How would you design or debug a production feature using {gap_skill}, or how does your closest existing skill transfer?"
-            ),
+            "prompt": prompt,
             "criteriaFocus": ["Concept Transfer", "Technical Depth", "Honest Gap Awareness"]
         }
 
-    # Probe a second distinct project if available
     unasked_projects = [p for p in projects if p.get("title") not in asked_projects]
     if unasked_projects:
         proj = unasked_projects[0]
         techs = ", ".join((proj.get("technologies") or [])[:4]) or role_label
         sk = (proj.get("technologies") or [role_label])[0]
+        prompt = (
+            f"Aapki profile ke doosre project \"{proj['title']}\" ({techs}) me aapne correctness kaise test ki aur unexpected user ya system inputs ko kaise handle kiya?"
+            if use_hinglish else
+            f"Looking at another project on your profile, \"{proj['title']}\" ({techs}): "
+            f"How did you test correctness and handle unexpected user or system inputs?"
+        )
         return {
             "turnIndex": turn_index,
             "turnType": "PROJECT_DEEP_DIVE",
             "focusSkill": sk,
             "projectTitle": proj["title"],
-            "prompt": (
-                f"Looking at another project on your profile, \"{proj['title']}\" ({techs}): "
-                f"How did you test correctness and handle unexpected user or system inputs?"
-            ),
+            "prompt": prompt,
             "criteriaFocus": ["Testing & Verification", "Error Handling", "Project Ownership"]
         }
 
-    # Role Scenario or Behavioral STAR turn
     scenario_skill = skills[turn_index % len(skills)] if skills else role_label
     if turn_index % 2 == 0:
+        prompt = (
+            f"Ek real experience share kijiye jab {scenario_skill} par kaam karte waqt team me technical approach par disagreement hua ho ya tight deadline aayi ho. "
+            f"Situation, aapka action, aur final result kya raha?"
+            if use_hinglish else
+            f"Tell me about a time you disagreed on a technical approach or hit an unexpected deadline pressure while working with {scenario_skill}. "
+            f"Describe the Situation, Task, Action, and measurable Result."
+        )
         return {
             "turnIndex": turn_index,
             "turnType": "BEHAVIORAL_STAR",
             "focusSkill": scenario_skill,
             "projectTitle": "",
-            "prompt": (
-                f"Tell me about a time you disagreed on a technical approach or hit an unexpected deadline pressure while working with {scenario_skill}. "
-                f"Describe the Situation, Task, Action, and measurable Result."
-            ),
+            "prompt": prompt,
             "criteriaFocus": ["STAR Clarity", "Collaboration & Ownership", "Measurable Outcome"]
         }
 
+    prompt = (
+        f"{role_label}{company_ctx} ke liye ek scenario: {scenario_skill} ka ek core flow 15% users ke liye intermittently timeout ho raha hai. "
+        f"Logs aur metrics se root-cause fix tak aap step-by-step kaise investigate karenge?"
+        if use_hinglish else
+        f"Scenario for {role_label}{company_ctx}: A core {scenario_skill} workflow starts timing out intermittently for 15% of users. "
+        f"Walk me through your step-by-step investigation from metrics/logs to root-cause fix."
+    )
     return {
         "turnIndex": turn_index,
         "turnType": "ROLE_SCENARIO",
         "focusSkill": scenario_skill,
         "projectTitle": "",
-        "prompt": (
-            f"Scenario for {role_label}{company_ctx}: A core {scenario_skill} workflow starts timing out intermittently for 15% of users. "
-            f"Walk me through your step-by-step investigation from metrics/logs to root-cause fix."
-        ),
+        "prompt": prompt,
         "criteriaFocus": ["Debugging Methodology", "Root-Cause Analysis", "Communication"]
     }

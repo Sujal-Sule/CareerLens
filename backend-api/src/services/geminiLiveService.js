@@ -1,3 +1,6 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const WebSocket = require('ws');
 const jwt = require('jsonwebtoken');
 const InterviewSession = require('../models/InterviewSession');
@@ -27,6 +30,12 @@ const LANGUAGE_MODES = [
 
 const ALLOWED_MODEL_IDS = new Set(LIVE_MODELS.map((m) => m.id));
 const ALLOWED_VOICE_IDS = new Set(LIVE_VOICES.map((v) => v.id));
+const pendingVoicePreviews = new Map();
+
+const CALM_INDIAN_PACING_RULE =
+  'Adopt the calm, warm, unhurried cadence of an experienced Indian HR and technical interviewer: ' +
+  'speak at a steady, relaxed pace (noticeably slower than fast US-style speech), enunciate clearly, ' +
+  'and pause briefly between sentences without rushing.';
 
 function getLiveCapabilities() {
   return {
@@ -40,20 +49,23 @@ function getLiveCapabilities() {
 function buildLanguageInstruction(languageMode) {
   if (languageMode === 'HINDI') {
     return (
-      'Conduct this interview primarily in warm, natural conversational Hindi/Hinglish ' +
-      '(keeping technical terms like API, React, Docker, database, latency in English as commonly spoken in India). ' +
-      'Understand English, Hindi, and Hinglish seamlessly. Do not penalize language choice; evaluate technical depth and honesty.'
+      'Conduct this interview primarily in natural, warm Indian conversational Hinglish ' +
+      '(Hindi sentence structure with English technical terms like API, React, Docker, database, latency). ' +
+      'Understand spoken Hindi, spoken Hinglish, and typed Romanized Hindi (e.g., "maine ye backend Node me banaya hai", "kya kar rahe ho") effortlessly, ' +
+      'and always reply in natural conversational Hinglish. Do not penalize language choice; evaluate technical depth and honesty.'
     );
   }
   if (languageMode === 'ENGLISH') {
     return (
-      'Conduct the interview in clear, professional English suited to technical engineering interviews. ' +
-      'Understand Indian English accents effortlessly, and if the candidate occasionally clarifies in Hindi/Hinglish, understand their meaning gracefully and respond in clear English.'
+      'Conduct the interview in clear, neutral/Indian-friendly professional English suited to technical engineering interviews. ' +
+      'Understand Indian English accents effortlessly, and if the candidate occasionally clarifies in Hindi or Romanized Hinglish, ' +
+      'understand their meaning smoothly and respond in clear English.'
     );
   }
   return (
     'You are fluent in English, Hindi, and Hinglish. ' +
-    'Speak clearly in natural Indian/neutral English, and seamlessly switch into Hindi or Hinglish whenever the candidate prefers Hindi/Hinglish or seems more comfortable explaining complex ideas in Hindi. ' +
+    'Start in warm, clear Indian English and immediately mirror the candidate: whenever the candidate speaks or types in Hindi or Romanized Hinglish ' +
+    '(for example, "maine ye backend Node me banaya hai" or "kya kar rahe ho"), reply naturally in conversational Hinglish instead of staying stuck in formal English. ' +
     'Never judge fluency, accent, or filler words ("umm", "uh", "actually", "matlab") negatively — focus strictly on engineering understanding.'
   );
 }
@@ -66,15 +78,205 @@ function buildInterviewerSystemInstruction(ctx, session, languageMode) {
 
   return [
     `You are a supportive, realistic senior technical interviewer conducting a live spoken mock interview for "${ctx.jobTitle || ctx.targetRole}"${ctx.company ? ` at ${ctx.company}` : ''}.`,
+    CALM_INDIAN_PACING_RULE,
     buildLanguageInstruction(languageMode),
     `Target Role: ${ctx.targetRole}`,
     `Strong Skills: ${(ctx.strongSkills || []).slice(0, 8).join(', ') || 'None verified yet'}`,
     `Skill Gaps to Probe Gently: ${(ctx.gaps || []).join(', ') || 'Architecture & edge cases'}`,
     projectLines.length > 0 ? `Candidate Projects:\n${projectLines.join('\n')}` : 'Candidate has not uploaded projects yet; ask practical role scenarios.',
-    `Plan roughly ${session.maxTurns || 5} focused questions total. Ask ONE concise question per turn (2 to 4 spoken sentences max, natural human cadence, no bullet lists or markdown formatting when speaking aloud).`,
+    `Plan roughly ${session.maxTurns || 5} focused questions total. Ask ONE concise question per turn (2 to 4 spoken sentences max, no bullet lists or markdown formatting when speaking aloud).`,
     'Give brief encouraging 1-sentence feedback on what was strong or missing in their previous spoken answer before asking a personalized follow-up grounded in what they just said.',
     openingPrompt ? `Start immediately by greeting the candidate briefly and asking this opening question in natural spoken tone: "${openingPrompt}"` : ''
   ].filter(Boolean).join('\n\n');
+}
+
+function createWavBuffer(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const header = Buffer.alloc(44);
+  const byteRate = sampleRate * channels * (bitsPerSample / 8);
+  const blockAlign = channels * (bitsPerSample / 8);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuffer.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuffer.length, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+function resolveVoicePreviewPath(voiceName) {
+  const uploadsRoot = '/app/uploads';
+  const dir = fs.existsSync(uploadsRoot)
+    ? path.join(uploadsRoot, 'voice-previews')
+    : path.join(os.tmpdir(), 'careerlens-voice-previews');
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${voiceName}.wav`);
+}
+
+function synthesizeVoicePreviewBuffer(voiceName) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    const err = new Error('GEMINI_API_KEY is not configured on this server.');
+    err.statusCode = 503;
+    return Promise.reject(err);
+  }
+
+  const geminiUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
+  const modelId = LIVE_MODELS[0].id;
+
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(geminiUrl);
+    const pcmChunks = [];
+    let settled = false;
+    let setupSent = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        try {
+          ws.close(1000, 'Preview complete');
+        } catch {}
+      }
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const succeed = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (pcmChunks.length === 0) {
+        reject(new Error('Gemini Live returned empty voice preview audio.'));
+        return;
+      }
+      resolve(createWavBuffer(Buffer.concat(pcmChunks), 24000, 1, 16));
+    };
+
+    const timer = setTimeout(() => {
+      if (pcmChunks.length > 0) {
+        succeed();
+      } else {
+        fail(new Error('Voice preview timed out after 15 seconds.'));
+      }
+    }, 15000);
+
+    ws.on('open', () => {
+      ws.send(JSON.stringify({
+        setup: {
+          model: modelId,
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName
+                }
+              }
+            }
+          },
+          systemInstruction: {
+            parts: [{ text: CALM_INDIAN_PACING_RULE }]
+          }
+        }
+      }));
+    });
+
+    ws.on('message', (raw) => {
+      let msg;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+
+      if (msg.setupComplete && !setupSent) {
+        setupSent = true;
+        ws.send(JSON.stringify({
+          clientContent: {
+            turns: [
+              {
+                role: 'user',
+                parts: [{
+                  text: `Hi, I am ${voiceName}, your CareerLens interviewer. Take your time, and tell me about a project you enjoyed building.`
+                }]
+              }
+            ],
+            turnComplete: true
+          }
+        }));
+        return;
+      }
+
+      if (msg.serverContent?.modelTurn?.parts) {
+        for (const part of msg.serverContent.modelTurn.parts) {
+          if (part.inlineData?.data && String(part.inlineData?.mimeType || '').startsWith('audio/')) {
+            pcmChunks.push(Buffer.from(part.inlineData.data, 'base64'));
+          }
+        }
+      }
+
+      if (msg.serverContent?.turnComplete) {
+        succeed();
+      }
+    });
+
+    ws.on('error', (err) => {
+      fail(new Error(`Gemini Live voice preview error: ${err.message}`));
+    });
+
+    ws.on('close', (code, reason) => {
+      if (!settled) {
+        if (pcmChunks.length > 0) {
+          succeed();
+        } else {
+          fail(new Error(`Voice preview socket closed (${code}): ${reason ? reason.toString() : 'No audio received'}`));
+        }
+      }
+    });
+  });
+}
+
+async function generateOrGetVoicePreview(voiceName) {
+  const cleanVoice = String(voiceName || '').trim();
+  if (!ALLOWED_VOICE_IDS.has(cleanVoice)) {
+    const err = new Error(`Unsupported voice name: ${cleanVoice}`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const cachePath = resolveVoicePreviewPath(cleanVoice);
+  try {
+    return await fs.promises.readFile(cachePath);
+  } catch {}
+
+  if (pendingVoicePreviews.has(cleanVoice)) {
+    return pendingVoicePreviews.get(cleanVoice);
+  }
+
+  const task = synthesizeVoicePreviewBuffer(cleanVoice)
+    .then(async (wavBuffer) => {
+      try {
+        await fs.promises.writeFile(cachePath, wavBuffer);
+      } catch {}
+      return wavBuffer;
+    })
+    .finally(() => {
+      pendingVoicePreviews.delete(cleanVoice);
+    });
+
+  pendingVoicePreviews.set(cleanVoice, task);
+  return task;
 }
 
 function attachGeminiLiveWebSocket(httpServer) {
@@ -394,5 +596,6 @@ function attachGeminiLiveWebSocket(httpServer) {
 
 module.exports = {
   getLiveCapabilities,
-  attachGeminiLiveWebSocket
+  attachGeminiLiveWebSocket,
+  generateOrGetVoicePreview
 };

@@ -1192,12 +1192,14 @@ class InterviewNextTurnRequest(BaseModel):
     student_projects: List[dict] = []
     student_skills: List[str] = []
     turn_history: List[dict] = []
+    language_mode: str = "MULTILINGUAL"
 
 
 class InterviewEvaluateRequest(BaseModel):
     turn: dict
     answer_text: str = ""
     project_context: Optional[dict] = None
+    language_mode: str = "MULTILINGUAL"
 
 
 @app.post("/interviews/next-turn")
@@ -1222,7 +1224,8 @@ def interview_next_turn(req: InterviewNextTurnRequest, raw_request: Request):
             gaps=req.gaps,
             student_projects=req.student_projects,
             student_skills=req.student_skills,
-            turn_history=req.turn_history
+            turn_history=req.turn_history,
+            language_mode=req.language_mode
         )
         span.set_output({
             "turnIndex": result.get("turnIndex"),
@@ -1250,7 +1253,8 @@ def interview_evaluate_answer(req: InterviewEvaluateRequest, raw_request: Reques
         result = evaluate_interview_answer(
             turn=req.turn,
             answer_text=req.answer_text,
-            project_context=req.project_context
+            project_context=req.project_context,
+            language_mode=req.language_mode
         )
         span.set_output({
             "evaluationScore": result.get("evaluationScore"),

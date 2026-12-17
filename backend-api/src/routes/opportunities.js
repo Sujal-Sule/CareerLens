@@ -346,7 +346,7 @@ router.patch('/:id/status', auth, async (req, res, next) => {
         $set: {
           status,
           appliedDate: opportunity.appliedAt,
-          notes: opportunity.notes
+          notes: opportunity.preparationNotes || ''
         }
       },
       { upsert: true, new: true }

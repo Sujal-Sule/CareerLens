@@ -23,6 +23,14 @@ const PROVIDER_META = [
   { key: 'outlook', label: 'Outlook Connector', badge: 'Microsoft Graph Mail.Read' }
 ];
 
+const getStoredUserEmail = () => {
+  try {
+    return JSON.parse(localStorage.getItem('user') || '{}')?.email || '';
+  } catch {
+    return '';
+  }
+};
+
 const EmailConnectorPanel = ({ token, initialBanner = null, onClearInitialBanner }) => {
   const [loading, setLoading] = useState(true);
   const [forwarding, setForwarding] = useState({ address: '', updatedAt: null });
@@ -48,15 +56,23 @@ const EmailConnectorPanel = ({ token, initialBanner = null, onClearInitialBanner
   const [selectedIds, setSelectedIds] = useState({ gmail: [], outlook: [] });
   const [queryInputs, setQueryInputs] = useState({ gmail: '', outlook: '' });
   const [busyProvider, setBusyProvider] = useState({ gmail: '', outlook: '' });
+  const [betaRequest, setBetaRequest] = useState(null);
+  const [betaEmail, setBetaEmail] = useState(getStoredUserEmail);
+  const [betaNote, setBetaNote] = useState('');
+  const [editingBeta, setEditingBeta] = useState(false);
+  const [submittingBeta, setSubmittingBeta] = useState(false);
 
   const fetchEmailState = useCallback(async () => {
     setLoading(true);
     try {
-      const [fwdRes, connRes] = await Promise.all([
+      const [fwdRes, connRes, betaRes] = await Promise.all([
         fetch(`${API_BASE}/api/email/forwarding`, {
           headers: { Authorization: `Bearer ${token}` }
         }),
         fetch(`${API_BASE}/api/email/connectors/status`, {
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        fetch(`${API_BASE}/api/email/gmail/beta-request/status`, {
           headers: { Authorization: `Bearer ${token}` }
         })
       ]);
@@ -71,6 +87,13 @@ const EmailConnectorPanel = ({ token, initialBanner = null, onClearInitialBanner
       const connData = await connRes.json();
       if (connRes.ok && connData.success && connData.connectors) {
         setConnectors(connData.connectors);
+      }
+
+      const betaData = await betaRes.json();
+      if (betaRes.ok && betaData.success && betaData.request) {
+        setBetaRequest(betaData.request);
+        setBetaEmail(betaData.request.email || getStoredUserEmail());
+        setBetaNote(betaData.request.note || '');
       }
     } catch (err) {
       setFeedback({ type: 'error', text: err.message || 'Could not load email ingestion settings.' });
@@ -246,6 +269,38 @@ const EmailConnectorPanel = ({ token, initialBanner = null, onClearInitialBanner
       setFeedback({ type: 'error', text: err.message });
     } finally {
       setBusyProvider((prev) => ({ ...prev, [providerKey]: '' }));
+    }
+  };
+
+  const handleBetaRequest = async (e) => {
+    e.preventDefault();
+    const cleaned = betaEmail.trim().toLowerCase();
+    if (!cleaned) return;
+    setSubmittingBeta(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/email/gmail/beta-request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ email: cleaned, note: betaNote.trim() })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.request) {
+        setBetaRequest(data.request);
+        setBetaEmail(data.request.email);
+        setBetaNote(data.request.note || '');
+        setEditingBeta(false);
+        setFeedback({ type: 'success', text: `Beta request sent for ${data.request.email}.` });
+      } else {
+        setFeedback({ type: 'error', text: data.error || 'Could not submit beta access request.' });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message });
+    } finally {
+      setSubmittingBeta(false);
     }
   };
 
@@ -446,7 +501,14 @@ const EmailConnectorPanel = ({ token, initialBanner = null, onClearInitialBanner
               <div key={key} className="ws-subsurface" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                   <div>
-                    <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>{label}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>{label}</span>
+                      {key === 'gmail' && (
+                        <span className="cl-badge cl-badge-warn" style={{ fontSize: '0.62rem', padding: '1px 6px' }}>
+                          Beta
+                        </span>
+                      )}
+                    </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{badge}</div>
                   </div>
                   <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: '4px', ...getStatusBadgeStyle(conn.status) }}>
@@ -568,6 +630,23 @@ const EmailConnectorPanel = ({ token, initialBanner = null, onClearInitialBanner
                   </>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {key === 'gmail' && betaRequest?.status === 'APPROVED' && !editingBeta && (
+                      <div style={{ padding: '9px 10px', borderRadius: '6px', background: 'var(--status-success-bg)', color: 'var(--status-success-text)', border: '1px solid var(--status-success-border)', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.73rem' }}>
+                        <span>
+                          Beta access approved for <strong>{betaRequest.email}</strong> — click Connect Gmail below to link your inbox.
+                        </span>
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setEditingBeta(true)}
+                            style={{ background: 'none', border: 0, padding: 0, color: 'inherit', textDecoration: 'underline', fontSize: '0.71rem', cursor: 'pointer' }}
+                          >
+                            Request for a different email
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       <button
                         type="button"
@@ -599,6 +678,70 @@ const EmailConnectorPanel = ({ token, initialBanner = null, onClearInitialBanner
                           {busy === 'connecting' ? 'Saving...' : 'Save'}
                         </button>
                       </form>
+                    )}
+
+                    {key === 'gmail' && (betaRequest?.status !== 'APPROVED' || editingBeta) && (
+                      <div style={{ marginTop: '4px', padding: '9px 10px', borderRadius: '6px', background: 'var(--bg-surface)', border: '1px solid var(--line-subtle)', display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                        <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          Request Beta Access
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                          Gmail sync is in closed beta (Google OAuth test allowlist). Submit your Gmail address to request activation.
+                        </p>
+                        {betaRequest && !editingBeta ? (
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', padding: '6px 8px', borderRadius: '5px', background: 'var(--status-warn-bg)', color: 'var(--status-warn-text)', border: '1px solid var(--status-warn-border)', fontSize: '0.72rem' }}>
+                            <span>
+                              {`Beta request sent for ${betaRequest.email} — pending approval`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setEditingBeta(true)}
+                              className="cl-btn cl-btn-xs cl-btn-secondary"
+                            >
+                              Update email
+                            </button>
+                          </div>
+                        ) : (
+                          <form onSubmit={handleBetaRequest} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <input
+                              type="email"
+                              required
+                              className="cl-input"
+                              style={{ padding: '5px 8px', fontSize: '0.74rem' }}
+                              placeholder="your.name@gmail.com"
+                              value={betaEmail}
+                              onChange={(e) => setBetaEmail(e.target.value)}
+                            />
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                              <input
+                                type="text"
+                                maxLength={300}
+                                className="cl-input"
+                                style={{ flex: 1, minWidth: '140px', padding: '5px 8px', fontSize: '0.74rem' }}
+                                placeholder="Optional note (e.g. placement season)..."
+                                value={betaNote}
+                                onChange={(e) => setBetaNote(e.target.value)}
+                              />
+                              <button
+                                type="submit"
+                                disabled={submittingBeta}
+                                className="cl-btn cl-btn-xs cl-btn-primary"
+                              >
+                                {submittingBeta ? 'Sending...' : 'Request Access'}
+                              </button>
+                              {betaRequest && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingBeta(false)}
+                                  className="cl-btn cl-btn-xs cl-btn-secondary"
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </div>
+                          </form>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

@@ -83,10 +83,34 @@ async function issueAndSendEmailOtp(user) {
   };
 }
 
+async function sendNotificationEmail({ to, subject, text, html } = {}) {
+  const recipient = String(to || '').trim();
+  if (!recipient) {
+    return { delivery: 'skipped' };
+  }
+
+  if (isSmtpConfigured()) {
+    const transporter = createTransporter();
+    const fromAddr = process.env.SMTP_FROM || process.env.SMTP_USER;
+    await transporter.sendMail({
+      from: `"CareerLens Notifications" <${fromAddr}>`,
+      to: recipient,
+      subject: String(subject || 'CareerLens Notification'),
+      text: String(text || ''),
+      ...(html ? { html } : {})
+    });
+    return { delivery: 'smtp' };
+  }
+
+  console.log(`[CareerLens Mail] To: ${recipient} | Subject: ${subject}\n${text || ''}`);
+  return { delivery: 'dev_console' };
+}
+
 module.exports = {
   OTP_TTL_MS,
   OTP_RESEND_COOLDOWN_MS,
   isSmtpConfigured,
   verifyOtpHash,
-  issueAndSendEmailOtp
+  issueAndSendEmailOtp,
+  sendNotificationEmail
 };
