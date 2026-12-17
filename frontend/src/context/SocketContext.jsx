@@ -4,9 +4,29 @@ import { API_BASE } from '../utils/opportunityHelpers';
 
 const SocketContext = createContext(null);
 
+const EMPTY_COUNTS = {
+  all: 0,
+  unread: 0,
+  match: 0,
+  processing: 0,
+  readiness: 0
+};
+
+const matchesNotificationTab = (notification, tab) => {
+  if (!notification) return false;
+  const normalized = String(tab || 'all').toLowerCase();
+  if (normalized === 'all') return true;
+  if (normalized === 'unread') return !notification.read;
+  if (normalized === 'match') return notification.category === 'MATCH' || notification.type === 'MATCH_FOUND';
+  if (normalized === 'processing') return notification.category === 'PROCESSING';
+  if (normalized === 'readiness') return notification.category === 'READINESS' || notification.type === 'READINESS_UPDATE';
+  return notification.category === normalized.toUpperCase();
+};
+
 export const SocketProvider = ({ children }) => {
   const [isConnected, setIsConnected] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationCounts, setNotificationCounts] = useState(EMPTY_COUNTS);
   const [notifications, setNotifications] = useState([]);
   const [activeRuns, setActiveRuns] = useState({});
   const [toasts, setToasts] = useState([]);
@@ -14,7 +34,23 @@ export const SocketProvider = ({ children }) => {
   const [socketInstance, setSocketInstance] = useState(null);
 
   const socketRef = useRef(null);
+  const activeTabRef = useRef('all');
+  const fetchSeqRef = useRef(0);
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+
+  const applyCounts = useCallback((nextCounts) => {
+    if (!nextCounts || typeof nextCounts !== 'object') return;
+    setNotificationCounts({
+      all: Number(nextCounts.all) || 0,
+      unread: Number(nextCounts.unread) || 0,
+      match: Number(nextCounts.match) || 0,
+      processing: Number(nextCounts.processing) || 0,
+      readiness: Number(nextCounts.readiness) || 0
+    });
+    if (typeof nextCounts.unread === 'number') {
+      setUnreadCount(nextCounts.unread);
+    }
+  }, []);
 
   const dismissToast = useCallback((toastId) => {
     setToasts((prev) => prev.filter((t) => t.id !== toastId));
@@ -54,12 +90,15 @@ export const SocketProvider = ({ children }) => {
       });
       if (res.ok) {
         const data = await res.json();
-        if (typeof data.unreadCount === 'number') {
+        if (data.counts) {
+          applyCounts(data.counts);
+        } else if (typeof data.unreadCount === 'number') {
           setUnreadCount(data.unreadCount);
+          setNotificationCounts((prev) => ({ ...prev, unread: data.unreadCount }));
         }
       }
     } catch {}
-  }, [token]);
+  }, [token, applyCounts]);
 
   const fetchSyncState = useCallback(async () => {
     if (!token) return;
@@ -69,10 +108,13 @@ export const SocketProvider = ({ children }) => {
       });
       if (res.ok) {
         const data = await res.json();
-        if (typeof data.unreadCount === 'number') {
+        if (data.counts) {
+          applyCounts(data.counts);
+        } else if (typeof data.unreadCount === 'number') {
           setUnreadCount(data.unreadCount);
+          setNotificationCounts((prev) => ({ ...prev, unread: data.unreadCount }));
         }
-        if (Array.isArray(data.latestNotifications)) {
+        if (activeTabRef.current === 'all' && Array.isArray(data.latestNotifications)) {
           setNotifications(data.latestNotifications);
         }
         if (Array.isArray(data.activeRuns) && data.activeRuns.length > 0) {
@@ -91,67 +133,98 @@ export const SocketProvider = ({ children }) => {
         }
       }
     } catch {}
-  }, [token]);
+  }, [token, applyCounts]);
 
   const fetchNotifications = useCallback(async (options = {}) => {
     if (!token) return;
+    const seq = ++fetchSeqRef.current;
+    const resolvedTab = String(
+      options.tab || (options.unreadOnly ? 'unread' : options.category) || 'all'
+    ).toLowerCase();
+    activeTabRef.current = resolvedTab;
     setLoadingNotifications(true);
     try {
       const params = new URLSearchParams();
+      params.set('tab', resolvedTab);
       if (options.category && options.category !== 'ALL') params.set('category', options.category);
       if (options.unreadOnly) params.set('unreadOnly', 'true');
-      params.set('limit', String(options.limit || 30));
+      params.set('limit', String(options.limit || 50));
 
       const res = await fetch(`${API_BASE}/api/notifications?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
         const data = await res.json();
+        if (seq !== fetchSeqRef.current) return;
         if (data.success && Array.isArray(data.notifications)) {
           setNotifications(data.notifications);
-          if (typeof data.unreadCount === 'number') {
+          if (data.counts) {
+            applyCounts(data.counts);
+          } else if (typeof data.unreadCount === 'number') {
             setUnreadCount(data.unreadCount);
           }
         }
       }
     } catch {} finally {
-      setLoadingNotifications(false);
+      if (seq === fetchSeqRef.current) {
+        setLoadingNotifications(false);
+      }
     }
-  }, [token]);
+  }, [token, applyCounts]);
 
   const markAsRead = useCallback(async (notificationId) => {
     if (!token || !notificationId) return;
     try {
       setNotifications((prev) =>
-        prev.map((n) => (n._id === notificationId ? { ...n, read: true } : n))
+        activeTabRef.current === 'unread'
+          ? prev.filter((n) => n._id !== notificationId)
+          : prev.map((n) => (n._id === notificationId ? { ...n, read: true } : n))
       );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
 
       const res = await fetch(`${API_BASE}/api/notifications/${notificationId}/read`, {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (typeof data.unreadCount === 'number') {
-          setUnreadCount(data.unreadCount);
-        }
+      if (!res.ok) {
+        fetchNotifications({ tab: activeTabRef.current });
+        return;
       }
-    } catch {}
-  }, [token]);
+      const data = await res.json();
+      if (data.counts) {
+        applyCounts(data.counts);
+      } else if (typeof data.unreadCount === 'number') {
+        setUnreadCount(data.unreadCount);
+      }
+    } catch {
+      fetchNotifications({ tab: activeTabRef.current });
+    }
+  }, [token, applyCounts, fetchNotifications]);
 
   const markAllAsRead = useCallback(async () => {
     if (!token) return;
     try {
-      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      setNotifications((prev) =>
+        activeTabRef.current === 'unread' ? [] : prev.map((n) => ({ ...n, read: true }))
+      );
       setUnreadCount(0);
+      setNotificationCounts((prev) => ({ ...prev, unread: 0 }));
 
-      await fetch(`${API_BASE}/api/notifications/read-all`, {
+      const res = await fetch(`${API_BASE}/api/notifications/read-all`, {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` }
       });
-    } catch {}
-  }, [token]);
+      if (!res.ok) {
+        fetchNotifications({ tab: activeTabRef.current });
+        return;
+      }
+      const data = await res.json();
+      if (data.counts) {
+        applyCounts(data.counts);
+      }
+    } catch {
+      fetchNotifications({ tab: activeTabRef.current });
+    }
+  }, [token, applyCounts, fetchNotifications]);
 
   const deleteNotification = useCallback(async (notificationId) => {
     if (!token || !notificationId) return;
@@ -161,25 +234,45 @@ export const SocketProvider = ({ children }) => {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (typeof data.unreadCount === 'number') {
-          setUnreadCount(data.unreadCount);
-        }
+      if (!res.ok) {
+        fetchNotifications({ tab: activeTabRef.current });
+        return;
       }
-    } catch {}
-  }, [token]);
+      const data = await res.json();
+      if (data.counts) {
+        applyCounts(data.counts);
+      } else if (typeof data.unreadCount === 'number') {
+        setUnreadCount(data.unreadCount);
+      }
+    } catch {
+      fetchNotifications({ tab: activeTabRef.current });
+    }
+  }, [token, applyCounts, fetchNotifications]);
 
   const clearReadNotifications = useCallback(async () => {
-    if (!token) return;
+    if (!token) return false;
     try {
-      setNotifications((prev) => prev.filter((n) => !n.read));
-      await fetch(`${API_BASE}/api/notifications/clear-read`, {
+      const res = await fetch(`${API_BASE}/api/notifications/clear-read`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
-    } catch {}
-  }, [token]);
+      if (!res.ok) {
+        await fetchNotifications({ tab: activeTabRef.current });
+        return false;
+      }
+      const data = await res.json();
+      setNotifications((prev) => prev.filter((n) => !n.read));
+      if (data.counts) {
+        applyCounts(data.counts);
+      } else {
+        await fetchNotifications({ tab: activeTabRef.current });
+      }
+      return true;
+    } catch {
+      await fetchNotifications({ tab: activeTabRef.current });
+      return false;
+    }
+  }, [token, applyCounts, fetchNotifications]);
 
   useEffect(() => {
     if (!token) {
@@ -215,7 +308,9 @@ export const SocketProvider = ({ children }) => {
 
     socket.on('NOTIFICATION_CREATED', (data) => {
       if (data?.notification) {
-        setNotifications((prev) => [data.notification, ...prev.filter((n) => n._id !== data.notification._id)]);
+        if (matchesNotificationTab(data.notification, activeTabRef.current)) {
+          setNotifications((prev) => [data.notification, ...prev.filter((n) => n._id !== data.notification._id)]);
+        }
         addToast({
           id: data.notification._id,
           type: data.notification.type || 'INFO',
@@ -225,41 +320,67 @@ export const SocketProvider = ({ children }) => {
           actionUrl: data.notification.actionUrl
         });
       }
-      if (typeof data?.unreadCount === 'number') {
+      if (data?.counts) {
+        applyCounts(data.counts);
+      } else if (typeof data?.unreadCount === 'number') {
         setUnreadCount(data.unreadCount);
+        setNotificationCounts((prev) => ({ ...prev, unread: data.unreadCount }));
       } else {
         setUnreadCount((prev) => prev + 1);
       }
     });
 
     socket.on('UNREAD_COUNT_CHANGED', (data) => {
-      if (typeof data?.unreadCount === 'number') {
+      if (data?.counts) {
+        applyCounts(data.counts);
+      } else if (typeof data?.unreadCount === 'number') {
         setUnreadCount(data.unreadCount);
+        setNotificationCounts((prev) => ({ ...prev, unread: data.unreadCount }));
       }
     });
 
     socket.on('NOTIFICATION_UPDATED', (data) => {
       if (data?.notification?._id) {
         setNotifications((prev) =>
-          prev.map((n) => (n._id === data.notification._id ? data.notification : n))
+          activeTabRef.current === 'unread' && data.notification.read
+            ? prev.filter((n) => n._id !== data.notification._id)
+            : prev.map((n) => (n._id === data.notification._id ? data.notification : n))
         );
       }
-      if (typeof data?.unreadCount === 'number') {
+      if (data?.counts) {
+        applyCounts(data.counts);
+      } else if (typeof data?.unreadCount === 'number') {
         setUnreadCount(data.unreadCount);
       }
     });
 
-    socket.on('NOTIFICATIONS_READ_ALL', () => {
-      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-      setUnreadCount(0);
+    socket.on('NOTIFICATIONS_READ_ALL', (data) => {
+      setNotifications((prev) =>
+        activeTabRef.current === 'unread' ? [] : prev.map((n) => ({ ...n, read: true }))
+      );
+      if (data?.counts) {
+        applyCounts(data.counts);
+      } else {
+        setUnreadCount(0);
+        setNotificationCounts((prev) => ({ ...prev, unread: 0 }));
+      }
     });
 
     socket.on('NOTIFICATION_DELETED', (data) => {
       if (data?.notificationId) {
         setNotifications((prev) => prev.filter((n) => n._id !== data.notificationId));
       }
-      if (typeof data?.unreadCount === 'number') {
+      if (data?.counts) {
+        applyCounts(data.counts);
+      } else if (typeof data?.unreadCount === 'number') {
         setUnreadCount(data.unreadCount);
+      }
+    });
+
+    socket.on('NOTIFICATIONS_CLEARED_READ', (data) => {
+      setNotifications((prev) => prev.filter((n) => !n.read));
+      if (data?.counts) {
+        applyCounts(data.counts);
       }
     });
 
@@ -325,7 +446,7 @@ export const SocketProvider = ({ children }) => {
       setSocketInstance(null);
       setIsConnected(false);
     };
-  }, [token, addToast, fetchSyncState]);
+  }, [token, addToast, fetchSyncState, applyCounts]);
 
   return (
     <SocketContext.Provider
@@ -333,6 +454,7 @@ export const SocketProvider = ({ children }) => {
         socket: socketInstance,
         isConnected,
         unreadCount,
+        notificationCounts,
         notifications,
         loadingNotifications,
         activeRuns,

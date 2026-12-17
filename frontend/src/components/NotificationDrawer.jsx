@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -19,11 +19,11 @@ import {
 import { useSocket } from '../context/SocketContext';
 
 const CATEGORY_TABS = [
-  { id: 'ALL', label: 'All', icon: Bell },
-  { id: 'UNREAD', label: 'Unread', icon: Inbox },
-  { id: 'MATCH', label: 'Matches', icon: Briefcase },
-  { id: 'PROCESSING', label: 'Runs', icon: Layers },
-  { id: 'READINESS', label: 'Readiness', icon: Compass }
+  { id: 'all', label: 'All', icon: Bell },
+  { id: 'unread', label: 'Unread', icon: Inbox },
+  { id: 'match', label: 'Matches', icon: Briefcase },
+  { id: 'processing', label: 'Runs', icon: Layers },
+  { id: 'readiness', label: 'Readiness', icon: Compass }
 ];
 
 const formatTimeAgo = (dateStr) => {
@@ -60,6 +60,7 @@ export default function NotificationDrawer({ isOpen, onClose }) {
     notifications,
     loadingNotifications,
     unreadCount,
+    notificationCounts,
     isConnected,
     markAsRead,
     markAllAsRead,
@@ -70,7 +71,8 @@ export default function NotificationDrawer({ isOpen, onClose }) {
 
   const [mounted, setMounted] = useState(false);
   const [animatingOpen, setAnimatingOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('ALL');
+  const [activeTab, setActiveTab] = useState('all');
+  const [clearingRead, setClearingRead] = useState(false);
 
   useEffect(() => {
     let animTimer;
@@ -107,33 +109,25 @@ export default function NotificationDrawer({ isOpen, onClose }) {
 
   useEffect(() => {
     if (isOpen) {
-      fetchNotifications({
-        category: activeTab === 'ALL' || activeTab === 'UNREAD' ? undefined : activeTab,
-        unreadOnly: activeTab === 'UNREAD'
-      });
+      fetchNotifications({ tab: activeTab });
     }
   }, [isOpen, activeTab, fetchNotifications]);
 
-  const counts = useMemo(() => {
-    return {
-      ALL: notifications.length,
-      UNREAD: unreadCount,
-      MATCH: notifications.filter((n) => n.category === 'MATCH').length,
-      PROCESSING: notifications.filter((n) => n.category === 'PROCESSING' || n.type?.startsWith('PROCESSING')).length,
-      READINESS: notifications.filter((n) => n.category === 'READINESS').length
-    };
-  }, [notifications, unreadCount]);
-
   if (!mounted) return null;
 
-  const filtered = notifications.filter((n) => {
-    if (activeTab === 'UNREAD') return !n.read;
-    if (activeTab === 'PROCESSING') return n.category === 'PROCESSING' || n.type?.startsWith('PROCESSING');
-    if (activeTab !== 'ALL') return n.category === activeTab;
-    return true;
-  });
+  const hasReadItems =
+    (notificationCounts?.all || 0) > (notificationCounts?.unread || 0) ||
+    notifications.some((n) => n.read);
 
-  const hasReadItems = notifications.some((n) => n.read);
+  const handleClearRead = async () => {
+    if (clearingRead) return;
+    setClearingRead(true);
+    try {
+      await clearReadNotifications();
+    } finally {
+      setClearingRead(false);
+    }
+  };
 
   const handleItemClick = async (notif) => {
     if (!notif.read) {
@@ -187,12 +181,13 @@ export default function NotificationDrawer({ isOpen, onClose }) {
               {hasReadItems && (
                 <button
                   type="button"
-                  onClick={clearReadNotifications}
+                  onClick={handleClearRead}
+                  disabled={clearingRead}
                   className="cl-notif-action-btn subtle"
                   title="Clear all read notifications"
                 >
                   <Trash2 size={13} />
-                  <span>Clear read</span>
+                  <span>{clearingRead ? 'Clearing...' : 'Clear read'}</span>
                 </button>
               )}
 
@@ -212,7 +207,7 @@ export default function NotificationDrawer({ isOpen, onClose }) {
         <div className="ws-tabs-band cl-notif-tabs-band">
           <div className="ws-tabs-row" role="tablist" aria-label="Notification categories">
             {CATEGORY_TABS.map((tab) => {
-              const count = counts[tab.id] || 0;
+              const count = notificationCounts?.[tab.id] ?? 0;
               const isSelected = activeTab === tab.id;
               const Icon = tab.icon;
               return (
@@ -241,23 +236,23 @@ export default function NotificationDrawer({ isOpen, onClose }) {
               <Loader2 size={20} className="cl-spin" />
               <span>Updating activity...</span>
             </div>
-          ) : filtered.length === 0 ? (
+          ) : notifications.length === 0 ? (
             <div className="cl-notif-empty">
               <span className="cl-notif-empty-icon">
                 <Bell size={22} strokeWidth={1.8} />
               </span>
               <p className="cl-notif-empty-title">
-                {activeTab === 'UNREAD' ? 'No unread notifications' : `No ${activeTab.toLowerCase()} notifications`}
+                {activeTab === 'unread' ? 'No unread notifications' : `No ${activeTab} notifications`}
               </p>
               <p className="cl-notif-empty-sub">
-                {activeTab === 'UNREAD'
+                {activeTab === 'unread'
                   ? "You're all caught up! New alerts and matches will appear here."
                   : 'Updates and events for this category will appear here as they occur.'}
               </p>
             </div>
           ) : (
             <ul className="cl-notif-list">
-              {filtered.map((item) => {
+              {notifications.map((item) => {
                 const badge = getCategoryBadge(item.category, item.type);
                 return (
                   <li
@@ -326,7 +321,9 @@ export default function NotificationDrawer({ isOpen, onClose }) {
 
         <footer className="cl-notif-drawer-footer">
           <span className="cl-notif-footer-summary">
-            {filtered.length} {filtered.length === 1 ? 'notification' : 'notifications'} in {activeTab === 'ALL' ? 'total' : activeTab.toLowerCase()}
+            {notificationCounts?.[activeTab] ?? notifications.length}{' '}
+            {(notificationCounts?.[activeTab] ?? notifications.length) === 1 ? 'notification' : 'notifications'} in{' '}
+            {activeTab === 'all' ? 'total' : activeTab}
           </span>
           <span className="cl-notif-footer-tip">Esc to close</span>
         </footer>

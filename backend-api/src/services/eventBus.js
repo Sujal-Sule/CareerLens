@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const Notification = require('../models/Notification');
 const socketService = require('./socketService');
 const { connection } = require('../config/redis');
+const { getNotificationCounts } = require('./notificationQuery');
 
 const INSTANCE_ID = `${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
 let redisPublisher = null;
@@ -98,10 +99,11 @@ async function notifyUser(userId, {
       });
     }
 
-    const unreadCount = await Notification.countDocuments({ user: userId, read: false });
+    const counts = await getNotificationCounts(userId);
+    const unreadCount = counts.unread;
 
-    broadcastEvent(userId, 'NOTIFICATION_CREATED', { notification, unreadCount });
-    broadcastEvent(userId, 'UNREAD_COUNT_CHANGED', { unreadCount });
+    broadcastEvent(userId, 'NOTIFICATION_CREATED', { notification, unreadCount, counts });
+    broadcastEvent(userId, 'UNREAD_COUNT_CHANGED', { unreadCount, counts });
 
     return notification;
   } catch (err) {
