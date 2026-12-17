@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const discoveredJobSchema = new mongoose.Schema({
   provider: {
     type: String,
-    enum: ['REMOTIVE', 'ARBEITNOW', 'CAREERLENS_CURATED'],
+    enum: ['REMOTIVE', 'ARBEITNOW'],
     required: true
   },
   externalId: {

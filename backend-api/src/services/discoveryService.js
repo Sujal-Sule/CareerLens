@@ -15,61 +15,6 @@ const SKILL_KEYWORDS = [
   'Tailwind CSS', 'HTML', 'CSS', 'CI/CD', 'Machine Learning', 'Data Structures'
 ];
 
-const CURATED_FEED_JOBS = [
-  {
-    provider: 'CAREERLENS_CURATED',
-    externalId: 'curated-fullstack-1',
-    title: 'Junior Full-Stack Software Engineer',
-    company: 'Vercel Labs Partner Cohort',
-    location: 'Remote / Hybrid',
-    remote: true,
-    jobType: 'Full-Time',
-    url: 'https://careerlens.example/jobs/curated-fullstack-1',
-    description: 'Build full-stack web interfaces using React, TypeScript, Node.js, Express, MongoDB, PostgreSQL, and Docker with REST APIs and automated tests.',
-    skills: ['React', 'TypeScript', 'Node.js', 'Express', 'MongoDB', 'PostgreSQL', 'Docker', 'REST API Development'],
-    publishedAt: new Date()
-  },
-  {
-    provider: 'CAREERLENS_CURATED',
-    externalId: 'curated-backend-py-1',
-    title: 'Backend Engineer (Python & FastAPI)',
-    company: 'FinStack Systems',
-    location: 'Bengaluru / Remote',
-    remote: true,
-    jobType: 'Full-Time',
-    url: 'https://careerlens.example/jobs/curated-backend-py-1',
-    description: 'Design asynchronous document and API pipelines using Python, FastAPI, PostgreSQL, Redis, Docker, and Git CI/CD workflows.',
-    skills: ['Python', 'FastAPI', 'PostgreSQL', 'Redis', 'Docker', 'Git', 'CI/CD', 'REST API Development'],
-    publishedAt: new Date()
-  },
-  {
-    provider: 'CAREERLENS_CURATED',
-    externalId: 'curated-frontend-1',
-    title: 'Frontend Engineering Intern',
-    company: 'Linearity Studio',
-    location: 'Remote',
-    remote: true,
-    jobType: 'Internship',
-    url: 'https://careerlens.example/jobs/curated-frontend-1',
-    description: 'Craft responsive user interfaces in React, JavaScript, TypeScript, HTML, CSS, and Tailwind CSS backed by Git version control.',
-    skills: ['React', 'JavaScript', 'TypeScript', 'HTML', 'CSS', 'Tailwind CSS', 'Git'],
-    publishedAt: new Date()
-  },
-  {
-    provider: 'CAREERLENS_CURATED',
-    externalId: 'curated-sde-intern-1',
-    title: 'Software Development Engineer Intern',
-    company: 'CloudScale Technologies',
-    location: 'Hyderabad / Pune',
-    remote: false,
-    jobType: 'Internship',
-    url: 'https://careerlens.example/jobs/curated-sde-intern-1',
-    description: 'Collaborate on scalable microservices in Node.js, Python, MongoDB, SQL, Docker, and Data Structures with unit testing.',
-    skills: ['Node.js', 'Python', 'MongoDB', 'SQL', 'Docker', 'Data Structures', 'Git'],
-    publishedAt: new Date()
-  }
-];
-
 function stripHtml(html = '') {
   return String(html || '')
     .replace(/<[^>]+>/g, ' ')
@@ -139,14 +84,11 @@ async function fetchExternalPublicFeeds() {
     }
   } catch {}
 
-  for (const c of CURATED_FEED_JOBS) {
-    normalized.push({ ...c, fetchedAt: new Date() });
-  }
-
   return normalized;
 }
 
 async function refreshDiscoveredJobsFeed() {
+  await DiscoveredJob.deleteMany({ provider: 'CAREERLENS_CURATED' });
   const incoming = await fetchExternalPublicFeeds();
   let upserted = 0;
 
@@ -160,11 +102,13 @@ async function refreshDiscoveredJobsFeed() {
     upserted += 1;
   }
 
-  return { upserted, providersChecked: ['REMOTIVE', 'ARBEITNOW', 'CAREERLENS_CURATED'] };
+  return { upserted, providersChecked: ['REMOTIVE', 'ARBEITNOW'] };
 }
 
 async function getDiscoveredRecommendations(userId, { search = '', remoteOnly = false } = {}) {
-  const count = await DiscoveredJob.countDocuments();
+  const realFilter = { provider: { $ne: 'CAREERLENS_CURATED' } };
+  await DiscoveredJob.deleteMany({ provider: 'CAREERLENS_CURATED' });
+  const count = await DiscoveredJob.countDocuments(realFilter);
   if (count === 0) {
     await refreshDiscoveredJobsFeed();
   }
@@ -174,7 +118,7 @@ async function getDiscoveredRecommendations(userId, { search = '', remoteOnly = 
     StudentProfile.findOne({ user: userId }).lean(),
     Skill.find({ user: userId }).lean(),
     Opportunity.find({ user: userId }).select('url title company').lean(),
-    DiscoveredJob.find().sort({ publishedAt: -1 }).limit(60).lean()
+    DiscoveredJob.find(realFilter).sort({ publishedAt: -1 }).limit(60).lean()
   ]);
 
   const studentSkillMap = new Map();
@@ -279,7 +223,7 @@ async function getDiscoveredRecommendations(userId, { search = '', remoteOnly = 
       providers: Object.entries(providerCounts).map(([name, countVal]) => ({ name, count: countVal })),
       lastUpdatedAt: latestFetch,
       refreshFrequency: 'On-demand & 6h refresh cycle',
-      scopeDisclaimer: 'Sampled from permitted public APIs (Remotive, Arbeitnow) and CareerLens curated roles; not the entire external job market.'
+      scopeDisclaimer: 'Sampled from permitted public APIs (Remotive, Arbeitnow); not the entire external job market.'
     }
   };
 }
@@ -338,13 +282,15 @@ async function importDiscoveredJobToInbox(userId, discoveredJobId) {
 }
 
 async function getMarketIntelligence(userId) {
-  const count = await DiscoveredJob.countDocuments();
+  const realFilter = { provider: { $ne: 'CAREERLENS_CURATED' } };
+  await DiscoveredJob.deleteMany({ provider: 'CAREERLENS_CURATED' });
+  const count = await DiscoveredJob.countDocuments(realFilter);
   if (count === 0) {
     await refreshDiscoveredJobsFeed();
   }
 
   const [discovered, userOpps, skills, latestReadiness] = await Promise.all([
-    DiscoveredJob.find().lean(),
+    DiscoveredJob.find(realFilter).lean(),
     Opportunity.find({ user: userId }).select('skills title updatedAt').lean(),
     Skill.find({ user: userId }).lean(),
     ReadinessResult.findOne({ user: userId }).sort({ updatedAt: -1 }).lean()

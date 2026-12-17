@@ -754,14 +754,14 @@ const Interviews = () => {
                 </button>
               </div>
 
-              <div className="ws-subsurface" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
-                <div>
-                  <label htmlFor="iv-language" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+              <div className={`ws-subsurface iv-config-grid ${interviewMode === 'TEXT' ? 'is-single' : ''}`}>
+                <div className="iv-field">
+                  <label htmlFor="iv-language" className="iv-field-label">
                     <Globe size={12} aria-hidden="true" /> Spoken / Practice Language
                   </label>
                   <select
                     id="iv-language"
-                    className="cl-select"
+                    className="cl-select iv-control-select"
                     value={languageMode}
                     onChange={(e) => setLanguageMode(e.target.value)}
                   >
@@ -773,15 +773,14 @@ const Interviews = () => {
 
                 {interviewMode === 'VOICE' && (
                   <>
-                    <div>
-                      <label htmlFor="iv-voice" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                        <Volume2 size={12} aria-hidden="true" /> Interviewer Voice (Gemini Live)
+                    <div className="iv-field">
+                      <label htmlFor="iv-voice" className="iv-field-label">
+                        <Volume2 size={12} aria-hidden="true" /> Interviewer Voice
                       </label>
-                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <div className="iv-voice-row">
                         <select
                           id="iv-voice"
-                          className="cl-select"
-                          style={{ flex: 1, minWidth: 0 }}
+                          className="cl-select iv-control-select"
                           value={voiceName}
                           onChange={(e) => {
                             stopVoicePreview();
@@ -796,7 +795,7 @@ const Interviews = () => {
                           type="button"
                           onClick={handleToggleVoicePreview}
                           disabled={previewState.status === 'loading'}
-                          className="cl-btn cl-btn-sm cl-btn-secondary"
+                          className="cl-btn cl-btn-sm cl-btn-secondary iv-preview-btn"
                           title={previewState.status === 'playing' ? 'Stop voice preview' : `Preview ${voiceName}`}
                           aria-label={previewState.status === 'playing' ? `Stop ${voiceName} preview` : `Preview ${voiceName} voice`}
                         >
@@ -818,34 +817,34 @@ const Interviews = () => {
                       </div>
                     </div>
 
-                    <div>
-                      <label htmlFor="iv-model" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <div className="iv-field">
+                      <label htmlFor="iv-turn-ctrl" className="iv-field-label">
+                        Turn Timing
+                      </label>
+                      <select
+                        id="iv-turn-ctrl"
+                        className="cl-select iv-control-select"
+                        value={turnControl}
+                        onChange={(e) => setTurnControl(e.target.value)}
+                      >
+                        <option value="manual">Done Speaking Button (Recommended)</option>
+                        <option value="auto">Auto Pause Detection (1.8s silence)</option>
+                      </select>
+                    </div>
+
+                    <div className="iv-field">
+                      <label htmlFor="iv-model" className="iv-field-label">
                         Gemini Live Model
                       </label>
                       <select
                         id="iv-model"
-                        className="cl-select"
+                        className="cl-select iv-control-select"
                         value={liveModel}
                         onChange={(e) => setLiveModel(e.target.value)}
                       >
                         {liveConfig.models.map((m) => (
                           <option key={m.id} value={m.id}>{m.label}</option>
                         ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="iv-turn-ctrl" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                        Turn Timing (Filler Pauses)
-                      </label>
-                      <select
-                        id="iv-turn-ctrl"
-                        className="cl-select"
-                        value={turnControl}
-                        onChange={(e) => setTurnControl(e.target.value)}
-                      >
-                        <option value="manual">Done Speaking Button (Ignores &quot;umm / ahh&quot; pauses)</option>
-                        <option value="auto">Auto Pause Detection (1.8s silence)</option>
                       </select>
                     </div>
                   </>

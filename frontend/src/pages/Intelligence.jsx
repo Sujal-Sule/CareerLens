@@ -203,7 +203,10 @@ const Intelligence = () => {
                 <strong>Data Basis ({discoveryBasis.sampleSize} roles):</strong> {discoveryBasis.scopeDisclaimer}
               </span>
               <span style={{ color: 'var(--text-muted)' }}>
-                Sources: {(discoveryBasis.providers || []).map((p) => `${p.name} (${p.count})`).join(', ')} • Updated {formatShortDate(discoveryBasis.lastUpdatedAt)}
+                Sources: {(discoveryBasis.providers || []).length > 0
+                  ? discoveryBasis.providers.map((p) => `${p.name} (${p.count})`).join(', ')
+                  : 'None available'}
+                {discoveryBasis.lastUpdatedAt ? ` • Updated ${formatShortDate(discoveryBasis.lastUpdatedAt)}` : ''}
               </span>
             </div>
           )}
@@ -211,7 +214,7 @@ const Intelligence = () => {
           {loading ? (
             <div className="ws-subsurface">Loading discovered opportunities...</div>
           ) : discoveredJobs.length === 0 ? (
-            <div className="ws-subsurface">No discovered postings match your current filter.</div>
+            <div className="ws-subsurface">No public job postings available right now or matching your current filter. Click Refresh Public Feeds to try again.</div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))', gap: '12px' }}>
               {discoveredJobs.map((job) => (
