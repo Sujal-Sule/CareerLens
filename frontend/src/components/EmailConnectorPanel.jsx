@@ -425,7 +425,7 @@ const EmailConnectorPanel = ({ token, initialBanner = null, onClearInitialBanner
             <Mail size={16} color="var(--accent-status)" aria-hidden="true" />
             Forward-to-CareerLens Ingestion
           </h2>
-          <span className="cl-badge cl-badge-preview">Preview</span>
+          <span className="cl-badge cl-badge-warn">Preview</span>
         </div>
 
         <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
