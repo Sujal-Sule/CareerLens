@@ -14,6 +14,10 @@ services:
       context: ./backend-ml
       dockerfile: Dockerfile
     restart: unless-stopped
+    environment:
+      - LANGFUSE_PUBLIC_KEY
+      - LANGFUSE_SECRET_KEY
+      - LANGFUSE_BASE_URL
     expose:
       - "8000"
     volumes:
@@ -33,10 +37,18 @@ services:
     env_file:
       - ./backend-api/.env
     environment:
-      NODE_ENV: production
-      PORT: "3000"
-      ML_SERVICE_URL: http://backend-ml:8000
-      REDIS_URL: redis://redis:6379
+      - NODE_ENV=production
+      - PORT=3000
+      - ML_SERVICE_URL=http://backend-ml:8000
+      - REDIS_URL=redis://redis:6379
+      - LANGFUSE_PUBLIC_KEY
+      - LANGFUSE_SECRET_KEY
+      - LANGFUSE_BASE_URL
+      - AI_QUOTA_BYPASS_EMAILS
+      - AI_LIMIT_JD_ANALYSIS
+      - AI_LIMIT_RESUME_PARSE
+      - AI_LIMIT_ASSESSMENT
+      - AI_LIMIT_INTERVIEW
     expose:
       - "3000"
     volumes:

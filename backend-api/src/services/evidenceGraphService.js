@@ -1,5 +1,5 @@
 const axios = require('axios');
-const { mlUrl } = require('../config/ml');
+const { mlUrl, mlHeaders } = require('../config/ml');
 const Skill = require('../models/Skill');
 const Evidence = require('../models/Evidence');
 const Project = require('../models/Project');
@@ -42,12 +42,16 @@ async function getSkillCatalogGraph() {
   }
 }
 
-async function normalizeSkillsBatch(rawNames) {
+async function normalizeSkillsBatch(rawNames, userId) {
   const uniqueNames = [...new Set((rawNames || []).map(s => String(s || '').trim()).filter(Boolean))];
   if (uniqueNames.length === 0) return {};
 
   try {
-    const res = await axios.post(mlUrl('/skills/normalize'), { skills: uniqueNames }, { timeout: 4000 });
+    const res = await axios.post(
+      mlUrl('/skills/normalize'),
+      { skills: uniqueNames },
+      { timeout: 4000, headers: mlHeaders(userId) }
+    );
     const map = {};
     for (const entry of (res.data?.normalized || [])) {
       map[entry.raw] = {
@@ -228,7 +232,7 @@ async function ensureSkillNode(userId, canonicalName, category) {
 async function applyAdapterItems(userId, adapterItems, staleQueryFilter) {
   const rawNames = adapterItems.map(i => i.skillName);
   const [normMap, catalog] = await Promise.all([
-    normalizeSkillsBatch(rawNames),
+    normalizeSkillsBatch(rawNames, userId),
     getSkillCatalogGraph()
   ]);
 
@@ -334,7 +338,7 @@ async function ingestManualSkillEvidence(userId, payload) {
     sourceType: payload.sourceType || 'MANUAL'
   });
 
-  const normMap = await normalizeSkillsBatch([item.skillName]);
+  const normMap = await normalizeSkillsBatch([item.skillName], userId);
   const catalog = await getSkillCatalogGraph();
   const norm = normMap[item.skillName] || { canonical: item.skillName, category: item.category };
   const canonical = norm.canonical;
@@ -473,7 +477,7 @@ async function syncUserEvidenceGraph(userId) {
   const catalog = await getSkillCatalogGraph();
   const refreshedSkills = await Skill.find({ user: userId });
   const rawNames = refreshedSkills.map(s => s.name);
-  const normMap = await normalizeSkillsBatch(rawNames);
+  const normMap = await normalizeSkillsBatch(rawNames, userId);
 
   for (const sk of refreshedSkills) {
     const norm = normMap[sk.name];

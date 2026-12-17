@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const axios = require('axios');
-const { mlUrl } = require('../config/ml');
+const { mlUrl, mlHeaders } = require('../config/ml');
+const { traceAiOperation } = require('../instrumentation');
 const Opportunity = require('../models/Opportunity');
 const Skill = require('../models/Skill');
 const Project = require('../models/Project');
@@ -318,13 +319,39 @@ async function getOrComputeOpportunityMatch(userId, opportunityId, forceRecomput
     }
   }
 
-  const mlRes = await axios.post(mlUrl('/match/semantic'), {
-    candidate_skills: Array.from(candidateSkillSet),
-    candidate_graph: candidateGraph,
-    requirements: skillReqs,
-    candidate_context_text: contextParts.join('. '),
-    opportunity_state: { processingStatus: opportunity.processingStatus }
-  });
+  const mlRes = await traceAiOperation(
+    {
+      name: 'api.jd.match',
+      feature: 'jd-match',
+      userId: String(userId),
+      sessionId: String(opportunityId),
+      input: {
+        opportunityId: String(opportunityId),
+        candidateSkillsCount: candidateSkillSet.size,
+        requirementsCount: skillReqs.length
+      }
+    },
+    async (span) => {
+      const res = await axios.post(
+        mlUrl('/match/semantic'),
+        {
+          candidate_skills: Array.from(candidateSkillSet),
+          candidate_graph: candidateGraph,
+          requirements: skillReqs,
+          candidate_context_text: contextParts.join('. '),
+          opportunity_state: { processingStatus: opportunity.processingStatus }
+        },
+        { headers: mlHeaders(userId, opportunityId) }
+      );
+      span.update({
+        output: {
+          overallScore: res.data?.overallScore,
+          analysisState: res.data?.analysisState
+        }
+      });
+      return res;
+    }
+  );
 
   const overridesMap = existingMatch?.semanticOverrides || new Map();
   const resolved = recalculateWithOverrides(mlRes.data, overridesMap);

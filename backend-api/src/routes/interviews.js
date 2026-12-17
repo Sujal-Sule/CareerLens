@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
+const aiQuotaLimiter = require('../middleware/aiQuotaLimiter');
 const {
   getInterviewContextPreview,
   startInterviewSession,
@@ -50,7 +51,7 @@ router.get('/sessions/:id', auth, async (req, res, next) => {
   }
 });
 
-router.post('/sessions', auth, async (req, res, next) => {
+router.post('/sessions', auth, aiQuotaLimiter('INTERVIEW', 5), async (req, res, next) => {
   try {
     const {
       targetType,

@@ -9,8 +9,8 @@ const ReadinessResult = require('../models/ReadinessResult');
 const { ingestAdapterPayload } = require('./evidenceGraphService');
 const { refreshReadinessIfInitialized } = require('./readinessService');
 const eventBus = require('./eventBus');
-
-const ML_BASE = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+const { mlUrl, mlHeaders } = require('../config/ml');
+const { traceAiOperation } = require('../instrumentation');
 
 function serializeSession(session) {
   const obj = session.toObject ? session.toObject() : { ...session };
@@ -164,39 +164,80 @@ function fallbackEvaluateAnswer(turn, answerText) {
   };
 }
 
-async function fetchNextTurnRemote(ctx, turnHistory) {
+async function fetchNextTurnRemote(ctx, turnHistory, { userId, sessionId } = {}) {
   try {
-    const res = await axios.post(
-      `${ML_BASE}/interviews/next-turn`,
+    return await traceAiOperation(
       {
-        target_role: ctx.targetRole,
-        job_title: ctx.jobTitle,
-        company: ctx.company,
-        gaps: ctx.gaps,
-        student_projects: ctx.studentProjects,
-        student_skills: ctx.studentSkills,
-        turn_history: turnHistory
+        name: 'api.interviews.next_turn',
+        feature: 'interview',
+        userId: userId ? String(userId) : undefined,
+        sessionId: sessionId ? String(sessionId) : undefined,
+        input: {
+          targetRole: ctx.targetRole,
+          turnHistoryCount: (turnHistory || []).length
+        }
       },
-      { timeout: 5000 }
+      async (span) => {
+        const res = await axios.post(
+          mlUrl('/interviews/next-turn'),
+          {
+            target_role: ctx.targetRole,
+            job_title: ctx.jobTitle,
+            company: ctx.company,
+            gaps: ctx.gaps,
+            student_projects: ctx.studentProjects,
+            student_skills: ctx.studentSkills,
+            turn_history: turnHistory
+          },
+          { timeout: 5000, headers: mlHeaders(userId, sessionId) }
+        );
+        span.update({
+          output: {
+            turnIndex: res.data?.turnIndex,
+            turnType: res.data?.turnType,
+            focusSkill: res.data?.focusSkill
+          }
+        });
+        return res.data;
+      }
     );
-    return res.data;
   } catch {
     return fallbackNextTurn(ctx, turnHistory);
   }
 }
 
-async function evaluateTurnRemote(turn, answerText, projectContext) {
+async function evaluateTurnRemote(turn, answerText, projectContext, { userId, sessionId } = {}) {
   try {
-    const res = await axios.post(
-      `${ML_BASE}/interviews/evaluate-answer`,
+    return await traceAiOperation(
       {
-        turn,
-        answer_text: answerText,
-        project_context: projectContext || null
+        name: 'api.interviews.evaluate_answer',
+        feature: 'interview',
+        userId: userId ? String(userId) : undefined,
+        sessionId: sessionId ? String(sessionId) : undefined,
+        input: {
+          turnIndex: turn?.turnIndex,
+          focusSkill: turn?.focusSkill,
+          answerLength: String(answerText || '').length
+        }
       },
-      { timeout: 5000 }
+      async (span) => {
+        const res = await axios.post(
+          mlUrl('/interviews/evaluate-answer'),
+          {
+            turn,
+            answer_text: answerText,
+            project_context: projectContext || null
+          },
+          { timeout: 5000, headers: mlHeaders(userId, sessionId) }
+        );
+        span.update({
+          output: {
+            evaluationScore: res.data?.evaluationScore
+          }
+        });
+        return res.data;
+      }
     );
-    return res.data;
   } catch {
     return fallbackEvaluateAnswer(turn, answerText);
   }
@@ -237,7 +278,7 @@ async function startInterviewSession(userId, {
   const ctx = await gatherStudentInterviewContext(userId, { targetType, targetKey, targetRole });
   const clampedTurns = Math.max(2, Math.min(8, Number(maxTurns) || 5));
 
-  const firstTurn = await fetchNextTurnRemote(ctx, []);
+  const firstTurn = await fetchNextTurnRemote(ctx, [], { userId });
   const sessionTitle = ctx.jobTitle
     ? `Interview Prep: ${ctx.jobTitle}${ctx.company ? ` (${ctx.company})` : ''}`
     : `Interview Prep: ${ctx.targetRole}`;
@@ -387,7 +428,10 @@ async function submitInterviewTurn(userId, sessionId, { turnIndex, answerText = 
   });
 
   const matchingProj = ctx.studentProjects.find((p) => p.title === targetTurn.projectTitle) || null;
-  const evalResult = await evaluateTurnRemote(targetTurn.toObject(), answerText, matchingProj);
+  const evalResult = await evaluateTurnRemote(targetTurn.toObject(), answerText, matchingProj, {
+    userId,
+    sessionId: session._id
+  });
 
   targetTurn.userAnswer = String(answerText || '').trim();
   targetTurn.answeredAt = new Date();
@@ -412,7 +456,10 @@ async function submitInterviewTurn(userId, sessionId, { turnIndex, answerText = 
       userAnswer: t.userAnswer,
       evaluation: t.evaluation
     }));
-    const nextTurn = await fetchNextTurnRemote(ctx, historyPayload);
+    const nextTurn = await fetchNextTurnRemote(ctx, historyPayload, {
+      userId,
+      sessionId: session._id
+    });
     session.turns.push(nextTurn);
     const { skillBreakdown } = buildInterviewSummary(session.turns);
     session.skillBreakdown = skillBreakdown;
@@ -494,7 +541,10 @@ async function completeVoiceSession(userId, sessionId, exchanges = []) {
       criteriaFocus: ['Technical Depth', 'Evidence Grounding', 'Trade-offs & Edge Cases', 'Clarity & Structure']
     };
 
-    const evalResult = await evaluateTurnRemote(turnSeed, String(ex.userAnswer), matchedProj);
+    const evalResult = await evaluateTurnRemote(turnSeed, String(ex.userAnswer), matchedProj, {
+      userId,
+      sessionId: session._id
+    });
     evaluatedTurns.push({
       ...turnSeed,
       userAnswer: String(ex.userAnswer).trim(),

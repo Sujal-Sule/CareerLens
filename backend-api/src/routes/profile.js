@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const router = express.Router();
 const auth = require('../middleware/auth');
+const aiQuotaLimiter = require('../middleware/aiQuotaLimiter');
 const upload = require('../config/upload');
 const StudentProfile = require('../models/StudentProfile');
 const SourceDocument = require('../models/SourceDocument');
@@ -154,7 +155,7 @@ router.delete('/skills/:skillId', auth, async (req, res, next) => {
 // @route   POST /api/profile/resume
 // @desc    Upload resume and trigger extraction pipeline
 // @access  Private
-router.post('/resume', [auth, upload.single('resume')], async (req, res, next) => {
+router.post('/resume', [auth, aiQuotaLimiter('RESUME_PARSE', 15), upload.single('resume')], async (req, res, next) => {
   try {
     if (!req.file) {
       res.status(400);
@@ -218,7 +219,7 @@ router.post('/resume', [auth, upload.single('resume')], async (req, res, next) =
   }
 });
 
-router.post('/resume/:docId/reprocess', auth, async (req, res, next) => {
+router.post('/resume/:docId/reprocess', auth, aiQuotaLimiter('RESUME_PARSE', 15), async (req, res, next) => {
   try {
     const document = await SourceDocument.findOne({
       _id: req.params.docId,

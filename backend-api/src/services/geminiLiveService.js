@@ -2,6 +2,7 @@ const WebSocket = require('ws');
 const jwt = require('jsonwebtoken');
 const InterviewSession = require('../models/InterviewSession');
 const { gatherStudentInterviewContext } = require('./interviewService');
+const { startManualAiObservation } = require('../instrumentation');
 
 const LIVE_MODELS = [
   { id: 'models/gemini-3.8-live', label: 'Gemini 3.8 Live (Recommended)' },
@@ -96,6 +97,8 @@ function attachGeminiLiveWebSocket(httpServer) {
 
   wss.on('connection', async (clientWs, _req, parsedUrl) => {
     let geminiWs = null;
+    let finalizeTrace = () => {};
+    let recordTraceError = () => {};
     const sendToClient = (payload) => {
       if (clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(JSON.stringify(payload));
@@ -147,6 +150,60 @@ function attachGeminiLiveWebSocket(httpServer) {
       const systemText = buildInterviewerSystemInstruction(ctx, session, languageMode);
       const geminiUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
 
+      const startedAtMs = Date.now();
+      let turnCount = 0;
+      let userTurnCount = 0;
+      const usageTotals = { input: 0, output: 0, total: 0 };
+      let hasUsage = false;
+      let lastError = null;
+      let traceEnded = false;
+
+      const liveObs = startManualAiObservation({
+        name: 'gemini-live-interview',
+        feature: 'gemini-live-interview',
+        userId: String(userId),
+        sessionId: String(sessionId),
+        model: modelId,
+        asType: 'generation',
+        input: {
+          sessionId: String(sessionId),
+          targetType: session.targetType,
+          targetRole: session.targetRole,
+          voiceName,
+          languageMode,
+          turnControl
+        },
+        metadata: {
+          feature: 'gemini-live-interview',
+          voiceName,
+          languageMode,
+          turnControl,
+          maxTurns: session.maxTurns || 5
+        }
+      });
+
+      recordTraceError = (msg) => {
+        lastError = msg;
+      };
+
+      finalizeTrace = (status, closeCode, closeReason) => {
+        if (traceEnded) return;
+        traceEnded = true;
+        liveObs.update({
+          output: {
+            status,
+            durationMs: Date.now() - startedAtMs,
+            turnCount,
+            userTurnCount,
+            ...(closeCode !== undefined ? { closeCode } : {}),
+            ...(closeReason ? { closeReason: String(closeReason).slice(0, 200) } : {})
+          },
+          ...(hasUsage ? { usageDetails: usageTotals } : {}),
+          ...(lastError ? { level: 'ERROR', statusMessage: String(lastError).slice(0, 300) } : {})
+        });
+        liveObs.end();
+      };
+
       geminiWs = new WebSocket(geminiUrl);
 
       let setupDone = false;
@@ -191,6 +248,22 @@ function attachGeminiLiveWebSocket(httpServer) {
           msg = JSON.parse(raw.toString());
         } catch {
           return;
+        }
+
+        if (msg.usageMetadata) {
+          const um = msg.usageMetadata;
+          if (typeof um.promptTokenCount === 'number') {
+            usageTotals.input = um.promptTokenCount;
+            hasUsage = true;
+          }
+          if (typeof um.responseTokenCount === 'number') {
+            usageTotals.output = um.responseTokenCount;
+            hasUsage = true;
+          }
+          if (typeof um.totalTokenCount === 'number') {
+            usageTotals.total = um.totalTokenCount;
+            hasUsage = true;
+          }
         }
 
         if (msg.setupComplete && !setupDone) {
@@ -244,6 +317,7 @@ function attachGeminiLiveWebSocket(httpServer) {
           }
 
           if (sc.turnComplete) {
+            turnCount += 1;
             sendToClient({ type: 'turn_complete' });
           }
         }
@@ -251,6 +325,7 @@ function attachGeminiLiveWebSocket(httpServer) {
 
       geminiWs.on('close', (code, reason) => {
         const msgText = reason ? reason.toString() : '';
+        finalizeTrace('gemini_closed', code, msgText);
         sendToClient({
           type: 'gemini_closed',
           code,
@@ -262,6 +337,7 @@ function attachGeminiLiveWebSocket(httpServer) {
       });
 
       geminiWs.on('error', (err) => {
+        recordTraceError(err.message);
         sendToClient({ type: 'error', message: `Gemini Live connection error: ${err.message}` });
       });
 
@@ -286,8 +362,10 @@ function attachGeminiLiveWebSocket(httpServer) {
         } else if (payload.type === 'activity_start') {
           geminiWs.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
         } else if (payload.type === 'activity_end') {
+          userTurnCount += 1;
           geminiWs.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
         } else if (payload.type === 'text_turn' && payload.text) {
+          userTurnCount += 1;
           geminiWs.send(JSON.stringify({
             clientContent: {
               turns: [{ role: 'user', parts: [{ text: String(payload.text) }] }],
@@ -297,12 +375,15 @@ function attachGeminiLiveWebSocket(httpServer) {
         }
       });
 
-      clientWs.on('close', () => {
+      clientWs.on('close', (code, reason) => {
+        finalizeTrace('client_closed', code, reason ? reason.toString() : '');
         if (geminiWs && geminiWs.readyState === WebSocket.OPEN) {
           geminiWs.close(1000, 'Client disconnected');
         }
       });
     } catch (err) {
+      recordTraceError(err.message || 'Live interview setup failed');
+      finalizeTrace('error');
       sendToClient({ type: 'error', message: err.message || 'Live interview setup failed' });
       clientWs.close(1011, 'Setup error');
     }
