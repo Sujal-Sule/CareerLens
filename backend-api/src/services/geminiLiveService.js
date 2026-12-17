@@ -110,13 +110,26 @@ function createWavBuffer(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSam
   return Buffer.concat([header, pcmBuffer]);
 }
 
+const VOICE_PREVIEW_SCRIPTS = {
+  Aoede: 'Hi, I am Aoede, your CareerLens interviewer, with a warm and conversational tone. Take your time, and tell me about a project you enjoyed building.',
+  Kore: 'Hi, I am Kore, your CareerLens interviewer, with a clear and structured tone. Take your time, and tell me about a project you enjoyed building.',
+  Puck: 'Hi, I am Puck, your CareerLens interviewer, with a friendly and upbeat tone. Take your time, and tell me about a project you enjoyed building.',
+  Charon: 'Hi, I am Charon, your CareerLens interviewer, with a calm and deep tone. Take your time, and tell me about a project you enjoyed building.',
+  Fenrir: 'Hi, I am Fenrir, your CareerLens interviewer, with a crisp technical tone. Take your time, and tell me about a project you enjoyed building.',
+  Zephyr: 'Hi, I am Zephyr, your CareerLens interviewer, with a natural and neutral tone. Take your time, and tell me about a project you enjoyed building.'
+};
+
+const VOICE_PREVIEW_SYSTEM_INSTRUCTION =
+  'You are a voice sample narrator for CareerLens. Speak ONLY the exact quoted sentence provided by the user, ' +
+  'word-for-word, in a calm, unhurried Indian interviewer cadence. Never reply to the sentence, never thank the user, and never add any extra words.';
+
 function resolveVoicePreviewPath(voiceName) {
   const uploadsRoot = '/app/uploads';
   const dir = fs.existsSync(uploadsRoot)
     ? path.join(uploadsRoot, 'voice-previews')
     : path.join(os.tmpdir(), 'careerlens-voice-previews');
   fs.mkdirSync(dir, { recursive: true });
-  return path.join(dir, `${voiceName}.wav`);
+  return path.join(dir, `${voiceName}-v2.wav`);
 }
 
 function synthesizeVoicePreviewBuffer(voiceName) {
@@ -186,7 +199,7 @@ function synthesizeVoicePreviewBuffer(voiceName) {
             }
           },
           systemInstruction: {
-            parts: [{ text: CALM_INDIAN_PACING_RULE }]
+            parts: [{ text: VOICE_PREVIEW_SYSTEM_INSTRUCTION }]
           }
         }
       }));
@@ -202,13 +215,14 @@ function synthesizeVoicePreviewBuffer(voiceName) {
 
       if (msg.setupComplete && !setupSent) {
         setupSent = true;
+        const script = VOICE_PREVIEW_SCRIPTS[voiceName] || VOICE_PREVIEW_SCRIPTS.Aoede;
         ws.send(JSON.stringify({
           clientContent: {
             turns: [
               {
                 role: 'user',
                 parts: [{
-                  text: `Hi, I am ${voiceName}, your CareerLens interviewer. Take your time, and tell me about a project you enjoyed building.`
+                  text: `Read this exact sentence aloud word-for-word and nothing else: "${script}"`
                 }]
               }
             ],

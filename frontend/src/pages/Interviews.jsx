@@ -409,7 +409,7 @@ const Interviews = () => {
     try {
       let blobUrl = previewUrlsRef.current.get(voiceName);
       if (!blobUrl) {
-        const res = await fetch(`${API_BASE}/api/interviews/voices/${encodeURIComponent(voiceName)}/preview`, {
+        const res = await fetch(`${API_BASE}/api/interviews/voices/${encodeURIComponent(voiceName)}/preview?v=2`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (!res.ok) {
